@@ -1,0 +1,95 @@
+# Installs the Athena persona and her AI Team (your Claude via Claude Code, plus free Gemini, Groq, OpenRouter) into OpenJarvis.
+# Run after OpenJarvis itself is installed:  powershell -ExecutionPolicy Bypass -File .\install.ps1
+# Existing files are backed up with a .bak-<timestamp> suffix, never deleted.
+
+$ErrorActionPreference = "Stop"
+$src  = $PSScriptRoot
+$dest = if ($env:OPENJARVIS_HOME) { $env:OPENJARVIS_HOME } else { Join-Path $env:USERPROFILE ".openjarvis" }
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+
+function Install-File($name, $content = $null) {
+    $target = Join-Path $dest $name
+    if (Test-Path $target) {
+        # Keep the user's own memory/profile if they've already started using Athena.
+        if ($name -in "USER.md", "MEMORY.md") { Write-Host "Keeping existing $name"; return }
+        Copy-Item $target "$target.bak-$stamp"
+        Write-Host "Backed up $name -> $name.bak-$stamp"
+    }
+    if ($null -ne $content) {
+        [IO.File]::WriteAllText($target, $content, (New-Object Text.UTF8Encoding $false))
+    } else {
+        Copy-Item (Join-Path $src $name) $target
+    }
+    Write-Host "Installed $name"
+}
+
+foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1", "athena_library.py", "athena_brief.py") { Install-File $name }
+
+# Library folders: what `athena library` indexes. Written once; after that it's yours to edit.
+$libList = Join-Path $dest "library-folders.txt"
+if (-not (Test-Path $libList)) {
+    $lines = @(
+        "# Folders Athena's library indexes (run: athena library). One full path per line.",
+        "# 'skip: <folder name>' leaves out subfolders with that name (app data, not your files).",
+        [Environment]::GetFolderPath("MyDocuments"),
+        [Environment]::GetFolderPath("Desktop"),
+        (Split-Path $src),
+        "skip: Image-Line",
+        "skip: Rainmeter",
+        "skip: Black Desert",
+        "skip: Avalanche Studios",
+        "skip: My Games"
+    )
+    [IO.File]::WriteAllLines($libList, $lines, (New-Object Text.UTF8Encoding $false))
+    Write-Host "Installed library-folders.txt"
+} else { Write-Host "Keeping existing library-folders.txt" }
+
+# Folders Claude may use. Written once; after that it's yours to edit.
+$folders = Join-Path $dest "claude-folders.txt"
+if (-not (Test-Path $folders)) {
+    $lines = @(
+        "# Folders Claude may read (and edit when you allow it). One full path per line.",
+        "# Subfolders are included. AthenaWork is always allowed.",
+        (Split-Path $src),
+        [Environment]::GetFolderPath("MyDocuments"),
+        [Environment]::GetFolderPath("Desktop")
+    )
+    [IO.File]::WriteAllLines($folders, $lines, (New-Object Text.UTF8Encoding $false))
+    Write-Host "Installed claude-folders.txt"
+} else { Write-Host "Keeping existing claude-folders.txt" }
+
+# `athena` command: a small .cmd next to OpenJarvis's own `jarvis` command (already on PATH).
+$binDir = Join-Path $env:LOCALAPPDATA "OpenJarvis\bin"
+if (-not (Test-Path $binDir)) { $binDir = Join-Path $env:USERPROFILE ".local\bin" }
+New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+$cmd = "@powershell -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'athena.ps1')`" %*"
+Set-Content -Path (Join-Path $binDir "athena.cmd") -Value $cmd -Encoding ASCII
+Write-Host "Installed the athena command in $binDir"
+
+# Desktop shortcut.
+$desktop = [Environment]::GetFolderPath("Desktop")
+$shell = New-Object -ComObject WScript.Shell
+$lnk = $shell.CreateShortcut((Join-Path $desktop "Athena.lnk"))
+$lnk.TargetPath = Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"
+$lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'athena.ps1')`""
+$lnk.WorkingDirectory = $env:USERPROFILE
+$lnk.Description = "Start Athena"
+$lnk.Save()
+Write-Host "Added an Athena shortcut to your desktop"
+
+# MCP server entry: OpenJarvis launches ai_team.py with uv, which fetches its dependencies.
+$uv = Get-Command uv -ErrorAction SilentlyContinue
+$uvPath = if ($uv) { $uv.Source } else { "uv" }
+if (-not $uv) { Write-Warning "uv not found on PATH - install OpenJarvis first, or the AI Team tools won't start." }
+$servers = @(@{ name = "ai-team"; command = $uvPath; args = @("run", "--script", (Join-Path $dest "ai_team.py")) })
+Install-File "mcp-servers.json" (ConvertTo-Json -InputObject $servers -Depth 4)
+
+Write-Host ""
+Write-Host "Athena installed in $dest"
+Write-Host "Next:"
+Write-Host "  1. Edit $dest\USER.md (set your callsign)"
+Write-Host "  2. Set API keys for the AIs you want (see README), then open a NEW PowerShell window"
+Write-Host "  3. Check the team:  athena check"
+Write-Host "  4. Start her:       athena   (or the desktop shortcut)"

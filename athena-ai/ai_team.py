@@ -1,0 +1,324 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["mcp>=1.2", "openai", "google-genai"]
+# ///
+"""AI Team - an MCP server that lets Athena consult other AIs at no extra cost.
+
+  ask_claude      - YOUR Claude, through the Claude Code app on this PC (uses your
+                    Claude plan, no API key). Can read files in a folder you name,
+                    search the web, and edit files only when explicitly allowed.
+  ask_gemini      - Google Gemini (free tier): research, long documents; can search Google
+  ask_groq        - Groq (free tier, OpenAI's open gpt-oss model): code, reasoning
+  ask_openrouter  - OpenRouter (free models, incl. NVIDIA's 550B Nemotron): extra opinions
+  ask_all         - same question to the free AIs at once (not Claude, to save its limits)
+  lock_local      - turns on local-only mode: every tool above refuses to send anything
+                    until the user turns it off with `athena cloud` (Athena can't)
+
+Free API keys come from environment variables (only the ones you set are used):
+  GEMINI_API_KEY (or GOOGLE_API_KEY), GROQ_API_KEY, OPENROUTER_API_KEY
+Claude needs no key: install Claude Code and log in once (run `claude`, then /login).
+Optional overrides: GEMINI_MODEL, GROQ_MODEL, OPENROUTER_MODEL, CLAUDE_MODEL,
+  CLAUDE_WORKDIR (Claude's default folder; defaults to ~/AthenaWork)
+
+Run standalone for a quick check:  uv run --script ai_team.py --check
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import warnings
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+warnings.filterwarnings("ignore", category=SyntaxWarning)  # harmless noise from google-genai
+
+
+def _models(var: str, defaults: list[str]) -> list[str]:
+    """A model override from the environment, else a strongest-first fallback list."""
+    return [os.environ[var]] if os.environ.get(var) else defaults
+
+
+# Strongest first. When one is retired or its free limit runs out, the next is tried,
+# so the per-model free limits add up.
+GEMINI_MODELS = _models("GEMINI_MODEL", ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])
+GROQ_MODELS = _models("GROQ_MODEL", ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"])
+OPENROUTER_MODELS = _models("OPENROUTER_MODEL", ["nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"])
+
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "")  # empty = your Claude Code default
+CLAUDE_WORKDIR = Path(os.environ.get("CLAUDE_WORKDIR", Path.home() / "AthenaWork"))
+CLAUDE_TIMEOUT = 600  # seconds; real coding tasks can take a few minutes
+
+DEFAULT_SYSTEM = (
+    "You are an expert consultant answering a question relayed by the user's "
+    "personal assistant. Give a direct, accurate, well-organized answer. "
+    "Say clearly when you are unsure. For code, give complete working code."
+)
+
+
+def _missing(name: str, var: str) -> str:
+    return f"{name} is not connected: set the {var} environment variable and restart."
+
+
+def _join(question: str, context: str) -> str:
+    return f"{context}\n\n{question}".strip() if context else question
+
+
+# ---------- local-only lock ----------
+# A file next to this script. While it exists, nothing is sent to any cloud AI.
+# Athena can switch it on (lock_local) but only the user can switch it off,
+# from PowerShell: `athena cloud`. "session" locks are cleared when Athena
+# next starts; "manual" locks (from `athena local`) stay until removed.
+LOCK_FILE = Path(__file__).resolve().parent / "LOCAL_LOCK"
+
+
+def _lock_message() -> str | None:
+    if LOCK_FILE.exists():
+        return ("BLOCKED: local-only mode is on, so nothing was sent to any cloud AI. "
+                "Answer from your own knowledge, and tell your user they can turn the "
+                "team back on by running `athena cloud` in PowerShell.")
+    return None
+
+
+# ---------- Claude (through the Claude Code app, using your own Claude plan) ----------
+
+# Folders Claude may work in: one full path per line in claude-folders.txt next to
+# this script (install.ps1 writes it). Subfolders count. AthenaWork is always allowed.
+ALLOWED_FILE = Path(__file__).resolve().parent / "claude-folders.txt"
+
+
+def _allowed_folders() -> list[Path]:
+    folders = [CLAUDE_WORKDIR.resolve()]
+    if ALLOWED_FILE.exists():
+        for line in ALLOWED_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                folders.append(Path(os.path.expandvars(line)).expanduser().resolve())
+    return folders
+
+
+def claude(question: str, context: str = "", folder: str = "", allow_edits: bool = False) -> str:
+    exe = shutil.which("claude")
+    if not exe:
+        return ("Claude is not connected: Claude Code isn't installed. In PowerShell run "
+                "`irm https://claude.ai/install.ps1 | iex`, then `claude` and /login.")
+    workdir = Path(folder).expanduser().resolve() if folder else CLAUDE_WORKDIR
+    if folder and not workdir.is_dir():
+        return f"Folder not found: {workdir}"
+    allowed = _allowed_folders()
+    if folder and not any(workdir == a or workdir.is_relative_to(a) for a in allowed):
+        names = "\n".join(f"  - {a}" for a in allowed)
+        return (f"BLOCKED: {workdir} is not on your user's list of folders Claude may use:\n"
+                f"{names}\nTell your user; they can add folders to {ALLOWED_FILE}.")
+    workdir.mkdir(parents=True, exist_ok=True)
+
+    # Read-only by default. File edits only when the user explicitly allowed them.
+    # Shell commands are never allowed from here.
+    # Pin the permission mode, so a different default (like auto mode) can't widen this.
+    tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
+    blocked = ["Bash", "PowerShell"]
+    if allow_edits:
+        tools += ["Edit", "Write"]
+    else:
+        blocked += ["Edit", "Write", "NotebookEdit"]
+    cmd = [exe, "-p", "--output-format", "json", "--permission-mode", "default",
+           "--allowedTools", ",".join(tools),
+           "--disallowedTools", ",".join(blocked),
+           "--append-system-prompt",
+           DEFAULT_SYSTEM + " You are working in the folder " + str(workdir) + "."
+           + ("" if allow_edits else " You may read files but must not change any.")]
+    if CLAUDE_MODEL:
+        cmd += ["--model", CLAUDE_MODEL]
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    try:
+        proc = subprocess.run(cmd, input=_join(question, context), capture_output=True,
+                              text=True, encoding="utf-8", errors="replace",
+                              cwd=workdir, env=env, timeout=CLAUDE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return f"Claude took longer than {CLAUDE_TIMEOUT // 60} minutes and was stopped."
+    try:
+        data = json.loads(proc.stdout.strip().splitlines()[-1])
+    except (json.JSONDecodeError, IndexError):
+        return f"Claude Code failed: {(proc.stderr or proc.stdout).strip()[:500]}"
+    result = (data.get("result") or "").strip()
+    if data.get("is_error"):
+        if "Not logged in" in result:
+            return "Claude is not logged in: open PowerShell, run `claude`, type /login, then try again."
+        return f"Claude reported a problem: {result or data.get('subtype')}"
+    denied = data.get("permission_denials") or []
+    if denied:
+        result += ("\n\n[Claude wanted to change files but wasn't allowed. Ask your user "
+                   "before retrying with allow_edits=true.]")
+    return result or "(Claude returned no text.)"
+
+
+# ---------- free cloud APIs ----------
+
+def gemini(question: str, context: str = "", web_search: bool = False) -> str:
+    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not key:
+        return _missing("Gemini", "GEMINI_API_KEY")
+    from google import genai
+    from google.genai import errors, types
+
+    client = genai.Client(api_key=key)
+    tools = [types.Tool(google_search=types.GoogleSearch())] if web_search else None
+    last = "Gemini's free limit is used up for now - try again later or tomorrow."
+    for model in GEMINI_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=_join(question, context),
+                config=types.GenerateContentConfig(system_instruction=DEFAULT_SYSTEM, tools=tools),
+            )
+            return (response.text or "").strip() or "(Gemini returned no text.)"
+        except errors.APIError as e:
+            if e.code in (401, 403) or "API key not valid" in str(e.message):
+                return "Gemini rejected the API key - check GEMINI_API_KEY."
+            if e.code == 429 and tools:  # free Google Search quota may be used up; answer without it
+                return ("[Gemini's Google search is unavailable (free quota used up), so this "
+                        "answer is from its own knowledge and may be out of date. Use the "
+                        "web_search tool for live information.]\n\n"
+                        + gemini(question, context, web_search=False))
+            if e.code in (404, 429, 500, 503):  # retired, limit used up, or busy - try the next one
+                if e.code == 404:
+                    last = "No Gemini model was found. Set GEMINI_MODEL to a current Flash model."
+                elif e.code in (500, 503):
+                    last = "Gemini is overloaded right now - try again in a few minutes."
+                continue
+            return f"Gemini error {e.code}: {e.message}"
+        except Exception as e:  # network problems etc.
+            return f"Could not reach Gemini: {e}"
+    return last
+
+
+def _openai_compatible(name: str, key_var: str, base_url: str, models: list[str],
+                       question: str, context: str) -> str:
+    key = os.environ.get(key_var)
+    if not key:
+        return _missing(name, key_var)
+    import openai
+
+    client = openai.OpenAI(api_key=key, base_url=base_url)
+    last = f"{name}'s free limit is used up for now - try again later or tomorrow."
+    for model in models:
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "system", "content": DEFAULT_SYSTEM},
+                          {"role": "user", "content": _join(question, context)}],
+            )
+            text = (response.choices[0].message.content or "").strip() if response.choices else ""
+            return text or f"({name} returned no text.)"
+        except openai.AuthenticationError:
+            return f"{name} rejected the API key - check {key_var}."
+        except (openai.RateLimitError, openai.NotFoundError) as e:
+            if isinstance(e, openai.NotFoundError):
+                last = f"No {name} model was found - set the model override to a current one."
+            continue  # try the next model
+        except openai.APIConnectionError:
+            return f"Could not reach {name} - check your internet connection."
+        except openai.APIError as e:
+            return f"{name} error: {e}"
+    return last
+
+
+def groq(question: str, context: str = "") -> str:
+    return _openai_compatible("Groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1",
+                              GROQ_MODELS, question, context)
+
+
+def openrouter(question: str, context: str = "") -> str:
+    return _openai_compatible("OpenRouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1",
+                              OPENROUTER_MODELS, question, context)
+
+
+# ---------- MCP server ----------
+
+def build_server():
+    try:  # mcp 2.x
+        from mcp.server.mcpserver import MCPServer
+    except ImportError:  # mcp 1.x
+        from mcp.server.fastmcp import FastMCP as MCPServer
+
+    mcp = MCPServer("ai-team")
+
+    @mcp.tool()
+    def ask_claude(question: str, context: str = "", folder: str = "", allow_edits: bool = False) -> str:
+        """Ask Claude, your user's own Claude, through Claude Code on this PC. The
+        strongest teammate for code, debugging, careful reasoning, writing and
+        project work. It can search the web, and read the files in `folder` (a
+        full path, e.g. C:\\Users\\me\\Projects\\app) to work on a real project.
+        Set allow_edits=true ONLY when your user explicitly said Claude may change
+        files in that folder. Can take a few minutes on big tasks."""
+        return _lock_message() or claude(question, context, folder, allow_edits)
+
+    @mcp.tool()
+    def ask_gemini(question: str, context: str = "", web_search: bool = False) -> str:
+        """Ask Gemini (Google). Best for research, current facts, summarizing long
+        material and broad knowledge. Set web_search=true to search Google for
+        current information. Put relevant text in `context`."""
+        return _lock_message() or gemini(question, context, web_search)
+
+    @mcp.tool()
+    def ask_groq(question: str, context: str = "") -> str:
+        """Ask Groq (runs OpenAI's open gpt-oss model, very fast). Good for quick
+        code help, step-by-step reasoning and a second opinion. Put relevant
+        code or notes in `context`."""
+        return _lock_message() or groq(question, context)
+
+    @mcp.tool()
+    def ask_openrouter(question: str, context: str = "") -> str:
+        """Ask a large free model on OpenRouter (NVIDIA Nemotron Ultra by default).
+        Use for an extra, independent opinion, brainstorming, or when another
+        teammate is unavailable. Put relevant text in `context`."""
+        return _lock_message() or openrouter(question, context)
+
+    @mcp.tool()
+    def ask_all(question: str, context: str = "") -> str:
+        """Ask the free teammates (Gemini, Groq and OpenRouter) the same question
+        in parallel and get all answers side by side. Use for important
+        decisions, fact-checking, or comparisons. Claude is not included, to
+        save your user's Claude limits: call ask_claude separately if needed."""
+        if blocked := _lock_message():
+            return blocked
+        jobs = {"Gemini": lambda: gemini(question, context),
+                "Groq": lambda: groq(question, context),
+                "OpenRouter": lambda: openrouter(question, context)}
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futures = {name: pool.submit(fn) for name, fn in jobs.items()}
+            return "\n\n".join(f"=== {name} ===\n{f.result()}" for name, f in futures.items())
+
+    @mcp.tool()
+    def lock_local() -> str:
+        """Turn on local-only mode. Call this FIRST whenever your user says "keep
+        this local", "keep this private", "don't send this anywhere" or similar.
+        After this, every ask_* tool refuses to send anything to the cloud for the
+        rest of this session. You cannot turn it off; only your user can."""
+        if not LOCK_FILE.exists():
+            LOCK_FILE.write_text("session", encoding="utf-8")
+        return ("Local-only mode is ON. Nothing will be sent to Claude, Gemini, Groq "
+                "or OpenRouter. Your user can turn the team back on by running "
+                "`athena cloud` in PowerShell, or by restarting Athena.")
+
+    return mcp
+
+
+def check() -> None:
+    """Print which providers are connected, with a one-line test question."""
+    if LOCK_FILE.exists():
+        print("Local-only mode is ON - nothing is sent. Run `athena cloud` to turn it off.")
+        return
+    q = "Reply with exactly: online"
+    for name, fn in (("Claude", claude), ("Gemini", gemini), ("Groq", groq), ("OpenRouter", openrouter)):
+        print(f"{name:10} -> {fn(q)[:200]}")
+
+
+if __name__ == "__main__":
+    if "--check" in sys.argv:
+        check()
+    else:
+        build_server().run()  # stdio transport, launched by OpenJarvis

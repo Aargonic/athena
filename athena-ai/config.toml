@@ -1,0 +1,42 @@
+# Athena — OpenJarvis configuration
+# install.ps1 copies this to %USERPROFILE%\.openjarvis\config.toml
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://localhost:11434"
+
+[intelligence]
+default_model = "qwen3.5:35b-a3b"   # smarter, still quick (only 3B active); ~23 GB, uses GPU + RAM
+# default_model = "qwen3.5:9b"      # faster; fits fully in a 16 GB GPU
+# default_model = "qwen3.5:4b"      # lighter, for smaller machines
+temperature = 0.6                   # some personality, still focused
+
+[agent]
+default_agent = "orchestrator"      # multi-turn agent that can call tools
+max_turns = 10
+# ask_* tools come from the AI Team MCP server below: your Claude (via Claude Code)
+# plus the free tiers of Gemini, Groq and OpenRouter.
+tools = "think,calculator,web_search,memory_manage,user_profile_manage,memory_search,ask_claude,ask_gemini,ask_groq,ask_openrouter,ask_all,lock_local"
+context_from_memory = true
+# Replaces OpenJarvis's built-in "identify yourself as OpenJarvis" prompt.
+default_system_prompt = """You are Athena, the user's personal AI assistant, running locally on their own computer through OpenJarvis. Follow the personality and rules in your SOUL section. Be helpful, accurate, and concise."""
+
+# Persona files (SOUL.md, USER.md, MEMORY.md) are installed at the default
+# paths in ~/.openjarvis/, because that's where memory_manage and
+# user_profile_manage write. Athena can then update her own memory mid-chat.
+
+[tools.mcp]
+enabled = true
+servers = "mcp-servers.json"        # written by install.ps1; launches ai_team.py
+
+[speech]
+tts_backend = "kokoro"              # free, runs locally
+voice_id = "af_heart"               # American female; try af_bella or af_nicole too
+voice_speed = 1.05
+
+[server]
+host = "127.0.0.1"                  # only reachable from this PC
+port = 8000
+agent = "orchestrator"

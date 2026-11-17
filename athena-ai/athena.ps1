@@ -9,9 +9,8 @@
 #   athena status     show whether local-only mode is on
 #   athena check      test which AIs on the team are connected
 #   athena repair     reinstall the voice and PDF add-ons (needed after re-running the OpenJarvis installer)
-#   athena standby    NUC only: start the brain router and keep her brain loaded (runs at login)
-#   athena power      NUC only: is power mode (the gaming PC's brain) in use right now?
-#   athena export     gaming PC: copy your profile and memories into the Athena folder for the NUC
+#   athena nuc        chat with the NUC's Athena over the cable (after the NUC is set up)
+#   athena export     copy your profile and memories into the Athena folder for the NUC
 # Set ATHENA_CTX to change her short-term memory size (default 32768 tokens).
 
 param([string]$Command = "chat", [string]$Option = "")
@@ -79,6 +78,11 @@ switch ($Command.ToLower()) {
     "local"   { Set-Content -Path $lock -Value "manual" -NoNewline; Show-Mode; return }
     "cloud"   { Remove-Item $lock -ErrorAction SilentlyContinue; Show-Mode; return }
     "status"  { Show-Mode; return }
+    "nuc"     {
+        $nucUser = if ($env:ATHENA_NUC_USER) { $env:ATHENA_NUC_USER } else { "athena" }
+        & ssh -t "$nucUser@192.168.50.2" "~/.local/bin/athena $Option"
+        return
+    }
     "power"   {
         if (-not (Test-Path $routerCfg)) { Write-Host "Power mode is a NUC feature; this machine has no router.json."; return }
         & $py (Join-Path $home_ "athena_router.py") --status; return

@@ -1,0 +1,2 @@
+# Linux scripts must keep Unix line endings, or bash on the NUC can't run them.
+*.sh text eol=lf

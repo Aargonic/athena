@@ -12,6 +12,7 @@ Change CITY or FEEDS below to suit you.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -93,7 +94,7 @@ def main() -> None:
     print("Preparing your brief...", flush=True)
     # Call jarvis.exe directly: the jarvis.cmd wrapper on PATH cuts arguments off at
     # the first line break, which would drop all the headlines.
-    exe = Path(sys.executable).with_name("jarvis.exe")
+    exe = Path(sys.executable).with_name("jarvis.exe" if os.name == "nt" else "jarvis")
     jarvis = str(exe) if exe.exists() else (shutil.which("jarvis") or "jarvis")
     proc = subprocess.run([jarvis, "ask", "--no-stream", "--json", "--no-context", prompt],
                           capture_output=True, text=True, encoding="utf-8", errors="replace")

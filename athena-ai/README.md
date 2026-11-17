@@ -125,39 +125,27 @@ NUC (always on) ──direct cable, 192.168.50.x──► gaming PC (when on)
   otherwise to the NUC's own brain. Only the NUC can reach the PC's brain.
 ```
 
-1. **Cable:** plug the cable into both machines. On **each** one, open
-   PowerShell **as Administrator** in this folder and run:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\cable-setup.ps1 -Role PC    # on the gaming PC
-   powershell -ExecutionPolicy Bypass -File .\cable-setup.ps1 -Role NUC   # on the NUC
-   ```
-   The PC run prints its **MAC address**; note it down for step 3. For waking
-   the PC from sleep or off, also turn on *Wake on LAN* / *Power On By PCI-E*
-   in the PC's BIOS.
-2. **Bring your profile along:** on the gaming PC run `athena export`, then copy
-   this whole `athena-ai` folder to the NUC (OneDrive or a USB stick).
-3. **Install on the NUC:** in a normal PowerShell window in the copied folder:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\nuc-setup.ps1
-   ```
-   It installs OpenJarvis if needed, picks the NUC's brain from its RAM
-   (32 GB+ → `qwen3.5:35b-a3b`, otherwise `qwen3.5:9b`), installs Athena, sets
-   up power mode, asks for the PC's MAC and your free keys, and makes Athena
-   start on standby at every sign-in. **Run it again after a RAM upgrade** to
-   move to the bigger brain.
-4. Sign in to Claude Code on the NUC once: `claude`, then `/login`.
+The NUC runs **Ubuntu Server**. Follow **[NUC-UBUNTU.md](NUC-UBUNTU.md)**, a
+step-by-step guide from USB stick to first chat. In short:
 
-On the NUC: `athena power` shows whether power mode is on. Ask Athena *"is my
-gaming PC on?"* or *"wake my gaming PC"*.
+1. On the PC: `cable-setup.ps1 -Role PC` (as Administrator), download Ubuntu
+   Server 26.04 LTS, write it to a USB stick with Rufus.
+2. Install Ubuntu on the NUC (user `athena`, tick *Install OpenSSH server*).
+3. On the PC: `deploy-to-nuc.ps1 -Address <the NUC's address>`. It copies
+   Athena over and runs `nuc-setup.sh`, which installs everything, picks the
+   brain from the RAM (16 GB → `qwen3.5:9b`, 32 GB+ → `qwen3.5:35b-a3b`), and
+   sets up background services, firewall, Wi-Fi and the cable address.
+4. Move the NUC's cable from the router to the PC. From then on, `athena nuc`
+   on the PC chats with her.
 
-**One mouse and keyboard:** install **PowerToys** on both machines and turn on
-**Mouse Without Borders**. Because the cable is a private link, add the other
-machine under *IP address mapping* (on the PC: `NUC-NAME 192.168.50.2`; on the
-NUC: `PC-NAME 192.168.50.1`) so it uses the cable.
+On the NUC, `athena power` shows whether power mode is on. Ask Athena *"is my
+gaming PC on?"* or *"wake my gaming PC"* (turn on *Wake on LAN* / *Power On
+By PCI-E* in the PC's BIOS for waking from off). **After a RAM upgrade**, run
+`deploy-to-nuc.ps1` again to switch to the bigger brain.
 
-**Memories live on each machine.** What Athena learns on the NUC stays on the
-NUC. Run `athena export` again (on the machine with the newer memories) and
-re-run the installer on the other to copy them across.
+**Memories:** the NUC's Athena has her own memory. Once she's your main
+Athena, talk to her (`athena nuc`) rather than the PC's copy so everything
+she learns lives in one place.
 
 ## Privacy
 Chats stay on your PC, *except* questions Athena sends to Claude, Gemini,

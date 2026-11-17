@@ -30,6 +30,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -304,7 +305,62 @@ def build_server():
                 "or OpenRouter. Your user can turn the team back on by running "
                 "`athena cloud` in PowerShell, or by restarting Athena.")
 
+    @mcp.tool()
+    def gaming_pc(action: str = "status") -> str:
+        """Check on or wake your user's gaming PC (only works when Athena runs on
+        the NUC). action="status": is the PC on, and is power mode (the PC's
+        faster brain) in use? action="wake": switch the PC on over the network.
+        Only wake it when your user asks."""
+        return gaming_pc_action(action)
+
     return mcp
+
+
+# ---------- gaming PC (NUC only) ----------
+ROUTER_FILE = Path(__file__).resolve().parent / "router.json"
+
+
+def _pc_reachable(pc_url: str) -> bool:
+    import socket
+    from urllib.parse import urlparse
+
+    u = urlparse(pc_url)
+    try:
+        with socket.create_connection((u.hostname, u.port or 11434), timeout=1.5):
+            return True
+    except OSError:
+        return False
+
+
+def gaming_pc_action(action: str) -> str:
+    if not ROUTER_FILE.exists():
+        return "This only works when Athena runs on the NUC (no router.json here)."
+    cfg = json.loads(ROUTER_FILE.read_text(encoding="utf-8"))
+    pc = cfg.get("pc", "http://192.168.50.1:11434")
+    if action == "wake":
+        mac = (cfg.get("pc_mac") or "").replace("-", "").replace(":", "")
+        if len(mac) != 12:
+            return "The PC's MAC address isn't set, so I can't wake it. Re-run nuc-setup.ps1 to add it."
+        if _pc_reachable(pc):
+            return "The gaming PC is already on, and power mode is available."
+        import socket
+        packet = b"\xff" * 6 + bytes.fromhex(mac) * 16  # Wake-on-LAN "magic packet"
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            for target in ("192.168.50.255", "255.255.255.255"):
+                try:
+                    s.sendto(packet, (target, 9))
+                except OSError:
+                    pass
+        for _ in range(45):  # give it up to ~90 seconds to boot and start Ollama
+            time.sleep(2)
+            if _pc_reachable(pc):
+                return "The gaming PC is awake and its brain is reachable. Power mode is on."
+        return ("Wake signal sent, but the PC hasn't answered yet. It may still be starting; if it "
+                "never wakes, check that Wake-on-LAN is enabled in its BIOS.")
+    on = _pc_reachable(pc)
+    return ("The gaming PC is ON. Power mode is active: chats use its faster brain." if on else
+            "The gaming PC is OFF or unreachable. Athena is using the NUC's own brain.")
 
 
 def check() -> None:

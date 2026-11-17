@@ -9,6 +9,9 @@
 #   athena status     show whether local-only mode is on
 #   athena check      test which AIs on the team are connected
 #   athena repair     reinstall the voice and PDF add-ons (needed after re-running the OpenJarvis installer)
+#   athena standby    NUC only: start the brain router and keep her brain loaded (runs at login)
+#   athena power      NUC only: is power mode (the gaming PC's brain) in use right now?
+#   athena export     gaming PC: copy your profile and memories into the Athena folder for the NUC
 # Set ATHENA_CTX to change her short-term memory size (default 32768 tokens).
 
 param([string]$Command = "chat", [string]$Option = "")
@@ -48,6 +51,25 @@ function Start-Brain {
             try { $null = Invoke-WebRequest "http://127.0.0.1:11434" -UseBasicParsing -TimeoutSec 2; break } catch { }
         }
     }
+    Start-Router
+}
+
+$routerCfg = Join-Path $home_ "router.json"
+function Start-Router {
+    # NUC only: the router picks the gaming PC's brain when it's on (see athena_router.py).
+    if (-not (Test-Path $routerCfg)) { return }
+    $port = (Get-Content $routerCfg -Raw | ConvertFrom-Json).listen_port
+    if (-not $port) { $port = 11435 }
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { return }
+    $pyw = Join-Path $srcDir ".venv\Scripts\pythonw.exe"
+    if (-not (Test-Path $pyw)) { $pyw = $py }
+    Start-Process $pyw -ArgumentList "`"$(Join-Path $home_ 'athena_router.py')`"" -WindowStyle Hidden
+    Start-Sleep -Seconds 2
+}
+
+function Get-BrainModel {
+    $m = Select-String -Path (Join-Path $home_ "config.toml") -Pattern '^\s*default_model\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if ($m) { $m.Matches[0].Groups[1].Value } else { "" }
 }
 
 $jarvis = (Get-Command jarvis -ErrorAction SilentlyContinue).Source
@@ -57,6 +79,39 @@ switch ($Command.ToLower()) {
     "local"   { Set-Content -Path $lock -Value "manual" -NoNewline; Show-Mode; return }
     "cloud"   { Remove-Item $lock -ErrorAction SilentlyContinue; Show-Mode; return }
     "status"  { Show-Mode; return }
+    "power"   {
+        if (-not (Test-Path $routerCfg)) { Write-Host "Power mode is a NUC feature; this machine has no router.json."; return }
+        & $py (Join-Path $home_ "athena_router.py") --status; return
+    }
+    "standby" {
+        Start-Brain
+        $model = Get-BrainModel
+        if ($model) {
+            # keep_alive -1 = stay loaded until Ollama restarts, so replies never wait for loading.
+            $body = @{ model = $model; keep_alive = -1 } | ConvertTo-Json
+            try {
+                $null = Invoke-RestMethod "http://127.0.0.1:11434/api/generate" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 900
+                Write-Host "Athena is on standby: brain '$model' loaded and kept in memory." -ForegroundColor Cyan
+            } catch { Write-Warning "Couldn't preload the brain: $($_.Exception.Message)" }
+        }
+        return
+    }
+    "export"  {
+        # install.ps1 records where the athena-ai project folder is.
+        $srcFile = Join-Path $home_ "source-folder.txt"
+        $srcFolder = if (Test-Path $srcFile) { (Get-Content $srcFile -Raw).Trim() } else { "" }
+        if (-not $srcFolder -or -not (Test-Path $srcFolder)) {
+            $srcFolder = Read-Host "Path of your athena-ai project folder (e.g. C:\Users\you\Athena\athena-ai)"
+        }
+        $dest = Join-Path $srcFolder "personal"
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null
+        foreach ($f in "USER.md", "MEMORY.md") {
+            $p = Join-Path $home_ $f
+            if (Test-Path $p) { Copy-Item $p $dest -Force; Write-Host "Exported $f" }
+        }
+        Write-Host "Saved to $dest. The NUC installer will use these instead of the blank templates." -ForegroundColor Cyan
+        return
+    }
     "check"   { & uv run --script (Join-Path $home_ "ai_team.py") --check; return }
     "library" { & $py (Join-Path $home_ "athena_library.py"); return }
     "brief"   { Start-Brain; & $py (Join-Path $home_ "athena_brief.py") $Option; return }
@@ -73,7 +128,13 @@ switch ($Command.ToLower()) {
     }
     "chat"    { }
     "voice"   { }
-    default   { Get-Content $PSCommandPath -TotalCount 12 | Select-Object -Skip 1 | ForEach-Object { $_.TrimStart("# ") }; return }
+    default   {
+        foreach ($line in (Get-Content $PSCommandPath | Select-Object -Skip 1)) {
+            if (-not $line.StartsWith("#")) { break }
+            $line.TrimStart("# ")
+        }
+        return
+    }
 }
 
 Start-Brain

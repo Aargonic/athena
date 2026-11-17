@@ -113,6 +113,52 @@ Try: *"Athena, have Groq review this function…"*, *"Research the best budget
   installer, which removes it. Change her voice with `voice_id` in `config.toml` (`af_heart`, `af_bella`,
   `af_nicole`, `bf_emma`, …).
 
+## The NUC: Athena's always-on home
+
+The NUC runs Athena all the time. When the gaming PC is on, she automatically
+uses its faster brain over a direct Ethernet cable ("power mode"); when it's
+off, she uses the NUC's own brain. You never switch anything by hand.
+
+```
+NUC (always on) ──direct cable, 192.168.50.x──► gaming PC (when on)
+  athena_router.py sends each chat to the PC's 35b brain if it answers,
+  otherwise to the NUC's own brain. Only the NUC can reach the PC's brain.
+```
+
+1. **Cable:** plug the cable into both machines. On **each** one, open
+   PowerShell **as Administrator** in this folder and run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\cable-setup.ps1 -Role PC    # on the gaming PC
+   powershell -ExecutionPolicy Bypass -File .\cable-setup.ps1 -Role NUC   # on the NUC
+   ```
+   The PC run prints its **MAC address**; note it down for step 3. For waking
+   the PC from sleep or off, also turn on *Wake on LAN* / *Power On By PCI-E*
+   in the PC's BIOS.
+2. **Bring your profile along:** on the gaming PC run `athena export`, then copy
+   this whole `athena-ai` folder to the NUC (OneDrive or a USB stick).
+3. **Install on the NUC:** in a normal PowerShell window in the copied folder:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\nuc-setup.ps1
+   ```
+   It installs OpenJarvis if needed, picks the NUC's brain from its RAM
+   (32 GB+ → `qwen3.5:35b-a3b`, otherwise `qwen3.5:9b`), installs Athena, sets
+   up power mode, asks for the PC's MAC and your free keys, and makes Athena
+   start on standby at every sign-in. **Run it again after a RAM upgrade** to
+   move to the bigger brain.
+4. Sign in to Claude Code on the NUC once: `claude`, then `/login`.
+
+On the NUC: `athena power` shows whether power mode is on. Ask Athena *"is my
+gaming PC on?"* or *"wake my gaming PC"*.
+
+**One mouse and keyboard:** install **PowerToys** on both machines and turn on
+**Mouse Without Borders**. Because the cable is a private link, add the other
+machine under *IP address mapping* (on the PC: `NUC-NAME 192.168.50.2`; on the
+NUC: `PC-NAME 192.168.50.1`) so it uses the cable.
+
+**Memories live on each machine.** What Athena learns on the NUC stays on the
+NUC. Run `athena export` again (on the machine with the newer memories) and
+re-run the installer on the other to copy them across.
+
 ## Privacy
 Chats stay on your PC, *except* questions Athena sends to Claude, Gemini,
 Groq or OpenRouter. Those go to that company, and free tiers may use what you send to

@@ -20,12 +20,36 @@ function Install-File($name, $content = $null) {
     if ($null -ne $content) {
         [IO.File]::WriteAllText($target, $content, (New-Object Text.UTF8Encoding $false))
     } else {
-        Copy-Item (Join-Path $src $name) $target
+        # A profile exported from another machine (`athena export`) beats the blank template.
+        $personal = Join-Path $src "personal\$name"
+        $from = if (Test-Path $personal) { $personal } else { Join-Path $src $name }
+        Copy-Item $from $target
     }
     Write-Host "Installed $name"
 }
 
-foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1", "athena_library.py", "athena_brief.py") { Install-File $name }
+# Each machine keeps its own brain and engine address (the NUC uses its own model and
+# talks to Ollama through the brain router), even when this installer is re-run.
+$cfgPath = Join-Path $dest "config.toml"
+$keepModel = $null; $keepHost = $null
+if (Test-Path $cfgPath) {
+    $old = Get-Content $cfgPath -Raw
+    if ($old -match '(?m)^\s*default_model\s*=\s*"([^"]+)"') { $keepModel = $Matches[1] }
+    # Only the NUC's router address is machine-specific; anything else takes the new default.
+    if ($old -match '(?ms)^\[engine\.ollama\]\s*\r?\nhost\s*=\s*"([^"]+:11435)"') { $keepHost = $Matches[1] }
+}
+
+foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1",
+                  "athena_library.py", "athena_brief.py", "athena_router.py") { Install-File $name }
+
+$cfg = Get-Content $cfgPath -Raw
+if ($keepModel) { $cfg = $cfg -replace '(?m)^(\s*default_model\s*=\s*)"[^"]+"', "`$1`"$keepModel`"" }
+if ($keepHost)  { $cfg = $cfg -replace '(?ms)^(\[engine\.ollama\]\s*\r?\nhost\s*=\s*)"[^"]+"', "`$1`"$keepHost`"" }
+[IO.File]::WriteAllText($cfgPath, $cfg, (New-Object Text.UTF8Encoding $false))
+if ($keepModel) { Write-Host "Kept this machine's brain: $keepModel" }
+
+# Remember where this project folder is (used by `athena export`).
+[IO.File]::WriteAllText((Join-Path $dest "source-folder.txt"), $src, (New-Object Text.UTF8Encoding $false))
 
 # Library folders: what `athena library` indexes. Written once; after that it's yours to edit.
 $libList = Join-Path $dest "library-folders.txt"

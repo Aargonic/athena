@@ -216,7 +216,11 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 <div id="hint">Enter to send · click the emblem or mic to speak · Esc to close panels · F11 for full screen</div>
 
 <script>
-const API = "http://127.0.0.1:8000";
+// ?api= picks which Athena to talk to; `athena hud` passes the NUC's (an SSH tunnel on
+// 127.0.0.1:8001) when the NUC is reachable. Only local addresses are accepted.
+const PARAMS = new URLSearchParams(location.search);
+const API = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("api") || "") ? PARAMS.get("api") : "http://127.0.0.1:8000";
+const WHERE = PARAMS.get("where") === "nuc" ? "NUC" : "";
 const $ = (id) => document.getElementById(id);
 const core = $("core");
 let history = [];
@@ -262,7 +266,7 @@ async function checkServer() {
     const r = await fetch(API + "/v1/info", { signal: AbortSignal.timeout(4000) });
     const j = await r.json();
     brainModel = j.model || brainModel;
-    $("srvDot").className = "dot on"; $("srvText").textContent = "Online";
+    $("srvDot").className = "dot on"; $("srvText").textContent = WHERE ? "Online · " + WHERE : "Online";
     if (brainModel) $("brainChip").textContent = "Brain " + brainModel;
     return true;
   } catch (e) {

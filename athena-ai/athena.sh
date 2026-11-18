@@ -9,7 +9,8 @@
 #   athena status     show whether local-only mode is on
 #   athena check      test which AIs on the team are connected
 #   athena services   show whether Athena's background services are running
-#   athena repair     rebuild the add-ons (file library and PDF reader)
+#   athena serve      start her server for the HUD (the PC's `athena hud` runs this for you)
+#   athena repair     rebuild the add-ons (file library, PDF reader, voice)
 # Set ATHENA_CTX to change her short-term memory size (default 16384 tokens).
 
 set -euo pipefail
@@ -52,10 +53,24 @@ case "$cmd" in
         for s in ollama athena-router athena-preload; do
             printf '%-16s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"
         done ;;
+    serve)
+        # Her server for the HUD (chat, tools, voice), on 127.0.0.1:8000 only; the PC
+        # reaches it through an SSH tunnel (`athena hud` on the PC does this).
+        if ss -ltn | grep -q '127.0.0.1:8000 '; then echo "Athena's server is already running."; exit 0; fi
+        clear_session_lock
+        export VIRTUAL_ENV="$VENV"
+        mkdir -p "$OJ/logs"
+        setsid nohup "$JARVIS" serve --host 127.0.0.1 --port 8000 >"$OJ/logs/serve.log" 2>&1 < /dev/null &
+        for _ in $(seq 1 120); do ss -ltn | grep -q '127.0.0.1:8000 ' && break; sleep 1; done
+        if ss -ltn | grep -q '127.0.0.1:8000 '; then echo "Athena's server is running."
+        else echo "Athena's server didn't start; see $OJ/logs/serve.log"; exit 1; fi ;;
     repair)
-        echo "Rebuilding the file-library add-on and PDF reader..."
+        echo "Rebuilding the add-ons (file library, PDF reader, voice)..."
         cd "$OJ/src"
         uv pip install --python "$PY" -e ./rust/crates/openjarvis-python pdfplumber
+        # Voice for the HUD; the CPU build of torch is a fraction of the size of the default.
+        uv pip install --python "$PY" torch --index-url https://download.pytorch.org/whl/cpu
+        uv pip install --python "$PY" -e ".[voice,speech,server]"
         echo "Done." ;;
     chat)
         clear_session_lock
@@ -67,5 +82,5 @@ case "$cmd" in
         echo
         exec "$JARVIS" chat --num-ctx "$CTX" ;;
     *)
-        sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

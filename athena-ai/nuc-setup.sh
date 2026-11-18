@@ -51,6 +51,10 @@ if [[ ! -x "$VENV/bin/jarvis" ]]; then
 else ok "OpenJarvis is installed"; fi
 echo "Building the file-library add-on and PDF reader (a few minutes the first time)..."
 (cd "$OJ/src" && uv pip install --python "$VENV/bin/python" -e ./rust/crates/openjarvis-python pdfplumber)
+# Voice for the HUD (speaking and listening). The CPU build of torch avoids ~3 GB of
+# graphics-card libraries the NUC can't use.
+(cd "$OJ/src" && uv pip install --python "$VENV/bin/python" torch --index-url https://download.pytorch.org/whl/cpu \
+    && uv pip install --python "$VENV/bin/python" -e ".[voice,speech,server]")
 
 # --------------------------------------------------------------------------- 2
 step "4/9  Choosing the NUC's own brain"

@@ -2,6 +2,7 @@
 #   athena            start chatting (clears a lock Athena set last session)
 #   athena voice      start chatting by voice (press Enter, then speak)
 #   athena hud        Athena's own interface: her emblem, voice and panels, in its own window
+#                     (talks to the NUC's Athena when the NUC is on; "athena hud pc" = this PC's)
 #   athena gui        OpenJarvis's standard chat window (only reachable from this PC)
 #   athena brief      morning brief: weather, headlines, reminders, read aloud ("athena brief text" = no voice)
 #   athena library    update the searchable library of your files (folders in library-folders.txt)
@@ -80,11 +81,32 @@ switch ($Command.ToLower()) {
     "cloud"   { Remove-Item $lock -ErrorAction SilentlyContinue; Show-Mode; return }
     "status"  { Show-Mode; return }
     "hud"     {
-        Start-Brain
-        # 1. Her server (chat, tools, voice) on 127.0.0.1:8000, if not already running.
-        if (-not (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)) {
-            Write-Host "Starting Athena's server..." -ForegroundColor DarkGray
-            Start-Process $jarvis -ArgumentList "serve", "--host", "127.0.0.1", "--port", "8000" -WindowStyle Hidden
+        # 1. Her server (chat, tools, voice). The NUC's Athena when the NUC answers on the
+        #    cable ("athena hud pc" forces this PC's own); otherwise this PC's, on :8000.
+        $nucUser = if ($env:ATHENA_NUC_USER) { $env:ATHENA_NUC_USER } else { "athena" }
+        $apiPort = 8000; $where = ""
+        $useNuc = $Option -ne "pc" -and (Test-NetConnection 192.168.50.2 -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue)
+        if ($useNuc) {
+            Write-Host "Connecting to the NUC's Athena..." -ForegroundColor DarkGray
+            $ErrorActionPreference = "Continue"
+            & ssh -o BatchMode=yes -o ConnectTimeout=8 "$nucUser@192.168.50.2" "~/.local/bin/athena serve" 2>&1 | Out-Null
+            $served = $LASTEXITCODE -eq 0
+            $ErrorActionPreference = "Stop"
+            if ($served) {
+                # Tunnel 127.0.0.1:8001 here -> the NUC's server, which only listens on itself.
+                if (-not (Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue)) {
+                    Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                        "-o", "ServerAliveInterval=30", "-L", "8001:127.0.0.1:8000", "$nucUser@192.168.50.2" -WindowStyle Hidden
+                }
+                $apiPort = 8001; $where = "nuc"
+            } else { Write-Warning "The NUC's server didn't start; using this PC's Athena instead." }
+        }
+        if ($apiPort -eq 8000) {
+            Start-Brain
+            if (-not (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)) {
+                Write-Host "Starting Athena's server..." -ForegroundColor DarkGray
+                Start-Process $jarvis -ArgumentList "serve", "--host", "127.0.0.1", "--port", "8000" -WindowStyle Hidden
+            }
         }
         # 2. The interface itself on 127.0.0.1:5174 (an address her server already trusts).
         $hudDir = Join-Path $home_ "hud"
@@ -92,11 +114,12 @@ switch ($Command.ToLower()) {
             Start-Process $py -ArgumentList "-m", "http.server", "5174", "--bind", "127.0.0.1", "--directory", "`"$hudDir`"" -WindowStyle Hidden
         }
         foreach ($i in 1..90) {
-            if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { break }
+            if (Get-NetTCPConnection -LocalPort $apiPort -State Listen -ErrorAction SilentlyContinue) { break }
             Start-Sleep -Seconds 1
         }
         # 3. Open it as its own app window (Edge or Chrome), no browser toolbars. F11 = full screen.
         $url = "http://127.0.0.1:5174"
+        if ($where) { $url += "/?api=http://127.0.0.1:$apiPort&where=$where" }
         $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
                      "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
                      "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",

@@ -133,6 +133,12 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 self.send_error(502, "Athena's brain (Ollama) isn't running on this machine")
                 return
+            if base == CFG["pc"] and resp.status >= 500:
+                # The PC answered but its brain failed (e.g. graphics card out of memory
+                # while gaming): answer from the NUC instead of passing the error on.
+                resp.read()
+                upstream.close()
+                continue
             try:
                 self._relay(resp)
             finally:

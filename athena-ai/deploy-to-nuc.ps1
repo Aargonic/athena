@@ -14,7 +14,10 @@ param(
     [string]$User = "athena"
 )
 
-$ErrorActionPreference = "Stop"
+# "Continue", not "Stop": in Windows PowerShell, anything ssh prints to stderr (even an
+# expected "Permission denied" while checking for a key) would otherwise abort the script.
+# Every ssh/scp call below checks $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
 $src = $PSScriptRoot
 $target = "$User@$Address"
 $sshOpts = @("-o", "StrictHostKeyChecking=accept-new")
@@ -35,23 +38,30 @@ Step "2/5  Password-free SSH to the NUC ($target)"
 $key = Join-Path $env:USERPROFILE ".ssh\id_ed25519"
 if (-not (Test-Path $key)) {
     New-Item -ItemType Directory -Force -Path (Split-Path $key) | Out-Null
-    & ssh-keygen -t ed25519 -f $key -N '""' -C "athena-pc" | Out-Null
+    # Through cmd: Windows PowerShell can't pass an empty argument to a program (-N '' is
+    # dropped, and -N '""' becomes a passphrase of two quote marks).
+    & cmd /c "ssh-keygen -q -t ed25519 -f `"$key`" -N `"`" -C athena-pc"
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't create an SSH key." }
     Write-Host "Created an SSH key for this PC"
 }
-& ssh @sshOpts -o BatchMode=yes -o ConnectTimeout=8 $target "true" 2>$null
+& ssh @sshOpts -o BatchMode=yes -o ConnectTimeout=8 $target "true" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Enter the NUC password you chose during the Ubuntu install (asked once):" -ForegroundColor Yellow
     Get-Content "$key.pub" | & ssh @sshOpts $target "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
     if ($LASTEXITCODE -ne 0) { throw "Couldn't connect to $target. Check the address, user name and password." }
+    & ssh @sshOpts -o BatchMode=yes -o ConnectTimeout=8 $target "true" 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The key was sent but password-free login still fails." }
 }
 Write-Host "SSH works without a password from now on" -ForegroundColor Green
 
 Step "3/5  Copying Athena to the NUC"
 & ssh @sshOpts $target "rm -rf ~/athena-ai"
+if ($LASTEXITCODE -ne 0) { throw "Couldn't reach the NUC to copy Athena over." }
 & scp @sshOpts -r -q $src "${target}:~/athena-ai"
 if ($LASTEXITCODE -ne 0) { throw "Copy failed." }
 # Windows line endings break Linux scripts; normalise them.
 & ssh @sshOpts $target "sed -i 's/\r$//' ~/athena-ai/*.sh ~/athena-ai/*.py; rm -f ~/athena-ai/*.bak-*"
+if ($LASTEXITCODE -ne 0) { throw "Couldn't fix line endings on the NUC." }
 Write-Host "Copied" -ForegroundColor Green
 
 Step "4/5  Passing your free API keys"
@@ -60,7 +70,8 @@ $lines = foreach ($v in "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY") 
     if ($k) { "$v=$k" }
 }
 if ($lines) {
-    ($lines -join "`n") + "`n" | & ssh @sshOpts $target "umask 077; mkdir -p ~/.config/athena; cat > ~/.config/athena/keys.env"
+    ($lines -join "`n") + "`n" | & ssh @sshOpts $target "umask 077; mkdir -p ~/.config/athena; tr -d '\r' > ~/.config/athena/keys.env"
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't save the API keys on the NUC." }
     Write-Host "Sent $(@($lines).Count) key(s) over the encrypted SSH connection" -ForegroundColor Green
 } else { Write-Host "No keys saved on this PC; the NUC setup will ask for them." }
 
@@ -72,3 +83,8 @@ if (-not $mac) { Write-Warning "This PC's cable isn't set up yet (run cable-setu
 
 Step "5/5  Running the setup on the NUC (it will ask for the NUC password for sudo)"
 & ssh @sshOpts -t $target "PC_MAC='$mac' bash ~/athena-ai/nuc-setup.sh"
+# The setup ends by switching the NUC's network, which drops this connection; that's expected.
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ""
+    Write-Host "The connection ended (exit code $LASTEXITCODE). If the last lines above say the network is switching, that's expected." -ForegroundColor Yellow
+}

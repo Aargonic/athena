@@ -178,27 +178,9 @@ WIFI=$(ls /sys/class/net | grep -E '^wl' | head -1 || true)
 NEED_CABLE=1
 ip -4 addr show "$WIRED" 2>/dev/null | grep -q "$CABLE_IP/" && NEED_CABLE=0
 
-if [[ -n "$WIFI" ]] && ! sudo grep -rqs "wifis:" /etc/netplan/; then
-    echo "The NUC needs Wi-Fi for internet once its Ethernet port goes to the PC."
-    read -rp "Wi-Fi name (SSID): " SSID
-    read -rsp "Wi-Fi password: " WPASS; echo
-    sudo tee /etc/netplan/80-athena-wifi.yaml >/dev/null <<EOF
-network:
-  version: 2
-  wifis:
-    $WIFI:
-      dhcp4: true
-      optional: true
-      access-points:
-        "$SSID":
-          password: "$WPASS"
-EOF
-    sudo chmod 600 /etc/netplan/80-athena-wifi.yaml
-    sudo netplan apply
-    echo -n "Waiting for Wi-Fi"
-    for _ in $(seq 1 30); do ip -4 addr show "$WIFI" | grep -q inet && break; echo -n .; sleep 1; done; echo
-    if ip -4 addr show "$WIFI" | grep -q inet; then ok "Wi-Fi connected."; else warn "Wi-Fi didn't connect. Check the name/password, then run this script again."; exit 1; fi
-fi
+# Asks for Wi-Fi unless it's already connected. (Checking the netplan files for "wifis:"
+# wasn't enough: the Ubuntu installer can write an empty Wi-Fi section of its own.)
+if [[ -n "$WIFI" ]]; then bash "$SRC/wifi-setup.sh" --if-needed; fi
 
 if (( NEED_CABLE )) && [[ -n "$WIRED" ]]; then
     sudo tee /etc/netplan/90-athena-cable.yaml >/dev/null <<EOF

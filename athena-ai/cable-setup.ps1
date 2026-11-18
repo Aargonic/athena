@@ -35,9 +35,10 @@ if ($candidates.Count -gt 1) {
 Write-Host "Using '$($nic.Name)' ($($nic.InterfaceDescription)) for the cable." -ForegroundColor Cyan
 
 # --- Fixed address, no gateway, no DNS (internet stays on the other connection).
-Set-NetIPInterface -InterfaceIndex $nic.ifIndex -Dhcp Disabled
-Get-NetIPAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
-New-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $me -PrefixLength 24 | Out-Null
+# netsh works whether or not the cable is plugged in yet; New-NetIPAddress fails on a
+# disconnected port that still has DHCP on in its saved settings ("Inconsistent parameters").
+$out = & netsh interface ipv4 set address name="$($nic.Name)" source=static address=$me mask=255.255.255.0 gateway=none 2>&1
+if ($LASTEXITCODE -ne 0) { throw "Couldn't set the cable address: $out" }
 Write-Host "Cable address set to $me" -ForegroundColor Green
 
 # --- Private network profile (needs the link up; it can take a few seconds to appear).
@@ -57,9 +58,21 @@ if ($Role -eq "PC") {
         -Protocol TCP -LocalPort 11434 -RemoteAddress $other -Profile Private | Out-Null
     # Block rules beat allow rules, so even if Windows later offers to "allow Ollama",
     # nothing except the NUC can reach it.
-    New-NetFirewallRule -DisplayName "Athena - Ollama block others" -Direction Inbound -Action Block `
-        -Protocol TCP -LocalPort 11434 -RemoteAddress "0.0.0.0-192.168.50.1", "192.168.50.3-255.255.255.255", "::/0" | Out-Null
-    Write-Host "Firewall: only the NUC ($other) can reach Ollama" -ForegroundColor Green
+    # Windows rejects 0.0.0.0 in rule addresses, so the ranges start at .1. No IPv6 rule:
+    # OLLAMA_HOST=0.0.0.0 listens on IPv4 only.
+    $blockSets = @(
+        , @("0.0.0.1-192.168.50.1", "192.168.50.3-255.255.255.254")
+    )
+    $blocked = 0
+    foreach ($set in $blockSets) {
+        try {
+            New-NetFirewallRule -DisplayName "Athena - Ollama block others" -Direction Inbound -Action Block `
+                -Protocol TCP -LocalPort 11434 -RemoteAddress $set -ErrorAction Stop | Out-Null
+            $blocked++
+        } catch { Write-Warning "Couldn't add one of the block rules ($($set -join ', ')): $($_.Exception.Message)" }
+    }
+    if ($blocked -eq $blockSets.Count) { Write-Host "Firewall: only the NUC ($other) can reach Ollama" -ForegroundColor Green }
+    else { Write-Host "Firewall: the NUC is allowed; Windows' default still blocks other devices unless you allow Ollama yourself." -ForegroundColor Yellow }
 
     [Environment]::SetEnvironmentVariable("OLLAMA_HOST", "0.0.0.0:11434", "User")
     Write-Host "Ollama will now accept connections from the cable (after it restarts)" -ForegroundColor Green

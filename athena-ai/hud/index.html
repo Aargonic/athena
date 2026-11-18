@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Athena</title>
+<link rel="icon" href="athena-mark.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -35,7 +36,7 @@ header {
   padding: 22px 32px;
 }
 .brand { display: flex; align-items: center; gap: 14px; }
-.brand svg { width: 44px; height: 44px; }
+.brand .mark { height: 52px; width: auto; filter: drop-shadow(0 0 6px rgba(185,148,255,0.45)); }
 .brand .word { font-family: var(--serif); font-weight: 700; letter-spacing: 0.32em; font-size: 20px; }
 .brand .motto { font-size: 10px; letter-spacing: 0.34em; color: var(--lilac); margin-top: 3px; }
 .chips { display: flex; gap: 10px; align-items: center; }
@@ -134,17 +135,7 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 
 <header>
   <div class="brand">
-    <!-- Original helmeted-Athena line mark (in the style of your reference) -->
-    <svg viewBox="0 0 120 120" fill="none" stroke="var(--silver)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M30 58C30 32 52 16 76 20C92 23 102 36 104 52"/>
-      <path d="M44 22C52 10 74 6 90 14M58 14L56 6M70 12L70 3M82 14L86 6M94 20L100 13M101 30L109 26M104 42L113 41"/>
-      <path d="M26 60H74"/>
-      <circle cx="80" cy="56" r="6"/><circle cx="80" cy="56" r="2" fill="var(--silver)"/>
-      <path d="M34 62C32 70 28 74 28 78L23 84L29 87C27 92 30 96 35 95L40 102V114"/>
-      <path d="M40 68C44 66 48 66 52 68"/>
-      <path d="M86 60C96 72 98 88 92 104M80 64C88 78 88 92 80 108M72 66C78 80 76 96 66 114"/>
-      <path d="M52 106C60 104 68 106 74 112"/>
-    </svg>
+    <img class="mark" src="athena-mark.png" alt="Athena">
     <div>
       <div class="word">ATHENA</div>
       <div class="motto">WISDOM · STRATEGY · CRAFT</div>

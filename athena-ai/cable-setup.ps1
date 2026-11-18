@@ -74,6 +74,12 @@ if ($Role -eq "PC") {
     if ($blocked -eq $blockSets.Count) { Write-Host "Firewall: only the NUC ($other) can reach Ollama" -ForegroundColor Green }
     else { Write-Host "Firewall: the NUC is allowed; Windows' default still blocks other devices unless you allow Ollama yourself." -ForegroundColor Yellow }
 
+    # Athena's hands (athena_hands.py): only the NUC, only over the cable.
+    Get-NetFirewallRule -DisplayName "Athena - Hands*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    New-NetFirewallRule -DisplayName "Athena - Hands from NUC" -Direction Inbound -Action Allow `
+        -Protocol TCP -LocalPort 8765 -RemoteAddress $other -Profile Private | Out-Null
+    Write-Host "Firewall: only the NUC can reach Athena's hands (port 8765)" -ForegroundColor Green
+
     [Environment]::SetEnvironmentVariable("OLLAMA_HOST", "0.0.0.0:11434", "User")
     Write-Host "Ollama will now accept connections from the cable (after it restarts)" -ForegroundColor Green
     Get-Process "ollama app", "ollama" -ErrorAction SilentlyContinue | Stop-Process -Force

@@ -75,6 +75,14 @@ if ($lines) {
     Write-Host "Sent $(@($lines).Count) key(s) over the encrypted SSH connection" -ForegroundColor Green
 } else { Write-Host "No keys saved on this PC; the NUC setup will ask for them." }
 
+# The hands token lets the NUC's Athena use her hands on this PC (athena_hands.py).
+$handsToken = Join-Path $env:USERPROFILE ".openjarvis\hands.token"
+if (Test-Path $handsToken) {
+    (Get-Content $handsToken -Raw).Trim() + "`n" | & ssh @sshOpts $target "umask 077; mkdir -p ~/.config/athena; tr -d '\r' > ~/.config/athena/hands.token"
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't send the hands token to the NUC." }
+    Write-Host "Sent the hands token" -ForegroundColor Green
+}
+
 # The PC's cable MAC address lets Athena wake this PC.
 $mac = ""
 $cableIp = Get-NetIPAddress -IPAddress 192.168.50.1 -ErrorAction SilentlyContinue

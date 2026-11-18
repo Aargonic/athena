@@ -40,7 +40,8 @@ if (Test-Path $cfgPath) {
 }
 
 foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1",
-                  "athena_library.py", "athena_brief.py", "athena_router.py", "athena_app.pyw") { Install-File $name }
+                  "athena_library.py", "athena_brief.py", "athena_router.py", "athena_app.pyw",
+                  "athena_hands.py") { Install-File $name }
 
 $cfg = Get-Content $cfgPath -Raw
 if ($keepModel) { $cfg = $cfg -replace '(?m)^(\s*default_model\s*=\s*)"[^"]+"', "`$1`"$keepModel`"" }
@@ -120,6 +121,24 @@ foreach ($path in (Join-Path ([Environment]::GetFolderPath("Desktop")) "Athena.l
     $lnk.Save()
 }
 Write-Host "Added Athena app shortcuts to your desktop and Start menu"
+
+# Athena's hands (athena_hands.py): a secret token shared with the NUC, and a Startup
+# shortcut so the service runs whenever you sign in. deploy-to-nuc.ps1 copies the token.
+$tokenFile = Join-Path $dest "hands.token"
+if (-not (Test-Path $tokenFile)) {
+    $bytes = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    [IO.File]::WriteAllText($tokenFile, (-join ($bytes | ForEach-Object { $_.ToString("x2") })))
+    Write-Host "Created the hands token"
+}
+$startup = Join-Path ([Environment]::GetFolderPath("Startup")) "Athena Hands.lnk"
+$lnk = $shell.CreateShortcut($startup)
+$lnk.TargetPath = $pyw
+$lnk.Arguments = "`"$(Join-Path $dest 'athena_hands.py')`""
+$lnk.WorkingDirectory = $dest
+$lnk.Description = "Athena's hands (lets the NUC's Athena act on this PC, with your approval)"
+$lnk.Save()
+Write-Host "Athena's hands start at sign-in (Startup folder). Kill switch: athena hands off"
 
 # MCP server entry: OpenJarvis launches ai_team.py with uv, which fetches its dependencies.
 $uv = Get-Command uv -ErrorAction SilentlyContinue

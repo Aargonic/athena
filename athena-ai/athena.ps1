@@ -13,6 +13,7 @@
 #   athena repair     reinstall the voice and PDF add-ons (needed after re-running the OpenJarvis installer)
 #   athena nuc        chat with the NUC's Athena over the cable (after the NUC is set up)
 #   athena export     copy your profile and memories into the Athena folder for the NUC
+#   athena hands      Athena's hands on this PC: status | on | off (kill switch) | log
 # Set ATHENA_CTX to change her short-term memory size (default 32768 tokens).
 
 param([string]$Command = "chat", [string]$Option = "")
@@ -141,6 +142,30 @@ switch ($Command.ToLower()) {
     "power"   {
         if (-not (Test-Path $routerCfg)) { Write-Host "Power mode is a NUC feature; this machine has no router.json."; return }
         & $py (Join-Path $home_ "athena_router.py") --status; return
+    }
+    "hands"   {
+        # Athena's hands on this PC (athena_hands.py): on | off (kill switch) | log | status
+        $off = Join-Path $home_ "HANDS_OFF"
+        $handsLog = Join-Path $home_ "logs\hands.log"
+        switch ($Option.ToLower()) {
+            "off" { Set-Content $off "off"; Write-Host "Athena's hands are OFF: she can't look at or change this PC until 'athena hands on'." -ForegroundColor Yellow }
+            "on"  {
+                Remove-Item $off -ErrorAction SilentlyContinue
+                if (-not (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
+                    $pyw = Join-Path $srcDir ".venv\Scripts\pythonw.exe"
+                    Start-Process $pyw -ArgumentList "`"$(Join-Path $home_ 'athena_hands.py')`""
+                }
+                Write-Host "Athena's hands are ON (changes still need your approval in a pop-up)." -ForegroundColor Cyan
+            }
+            "log" { if (Test-Path $handsLog) { Get-Content $handsLog -Tail 30 } else { "Nothing logged yet." } }
+            default {
+                $running = [bool](Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
+                $state = if (Test-Path $off) { "OFF (kill switch)" } elseif ($running) { "ON" } else { "not running" }
+                Write-Host "Athena's hands: $state.  Commands: athena hands on | off | log"
+                Write-Host "Folders her scripts may change: $(Join-Path $home_ 'hands-folders.txt')"
+            }
+        }
+        return
     }
     "standby" {
         Start-Brain

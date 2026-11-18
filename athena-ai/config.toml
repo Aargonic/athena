@@ -18,7 +18,7 @@ default_agent = "orchestrator"      # multi-turn agent that can call tools
 max_turns = 10
 # ask_* tools come from the AI Team MCP server below: your Claude (via Claude Code)
 # plus the free tiers of Gemini, Groq and OpenRouter.
-tools = "think,calculator,web_search,memory_manage,user_profile_manage,memory_search,ask_claude,ask_gemini,ask_groq,ask_openrouter,ask_all,lock_local,gaming_pc"
+tools = "think,calculator,web_search,memory_manage,user_profile_manage,memory_search,ask_claude,ask_gemini,ask_groq,ask_openrouter,ask_all,lock_local,gaming_pc,pc_control"
 context_from_memory = true
 # Replaces OpenJarvis's built-in "identify yourself as OpenJarvis" prompt.
 default_system_prompt = """You are Athena, the user's personal AI assistant, running locally on their own computer through OpenJarvis. Follow the personality and rules in your SOUL section. Be helpful, accurate, and concise."""

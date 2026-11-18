@@ -310,7 +310,11 @@ function showPanel(title, text, meta) {
 function closePanels() {
   $("panels").innerHTML = ""; document.body.classList.remove("panels"); core.classList.remove("docked");
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape") closePanels(); });
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closePanels();
+  // In the Athena desktop app the window handles full screen itself.
+  if (e.key === "F11" && window.pywebview && window.pywebview.api) { e.preventDefault(); window.pywebview.api.toggle_fullscreen(); }
+});
 
 /* ---------------- talking to Athena ---------------- */
 async function ask(text) {

@@ -40,7 +40,7 @@ if (Test-Path $cfgPath) {
 }
 
 foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1",
-                  "athena_library.py", "athena_brief.py", "athena_router.py") { Install-File $name }
+                  "athena_library.py", "athena_brief.py", "athena_router.py", "athena_app.pyw") { Install-File $name }
 
 $cfg = Get-Content $cfgPath -Raw
 if ($keepModel) { $cfg = $cfg -replace '(?m)^(\s*default_model\s*=\s*)"[^"]+"', "`$1`"$keepModel`"" }
@@ -98,16 +98,28 @@ $cmd = "@powershell -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest
 Set-Content -Path (Join-Path $binDir "athena.cmd") -Value $cmd -Encoding ASCII
 Write-Host "Installed the athena command in $binDir"
 
-# Desktop shortcut.
-$desktop = [Environment]::GetFolderPath("Desktop")
+# The Athena desktop app (athena_app.pyw): her interface in its own window. It needs
+# pywebview (a native window around Windows' built-in WebView2) in OpenJarvis's Python.
+$venvScripts = Join-Path $env:LOCALAPPDATA "OpenJarvis\src\.venv\Scripts"
+$pyw = Join-Path $venvScripts "pythonw.exe"
+if (Test-Path $pyw) {
+    & uv pip install --python (Join-Path $venvScripts "python.exe") -q pywebview
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Couldn't install pywebview; the Athena app won't open. Use 'athena hud' instead." }
+}
+
+# Desktop and Start menu shortcuts open the app.
 $shell = New-Object -ComObject WScript.Shell
-$lnk = $shell.CreateShortcut((Join-Path $desktop "Athena.lnk"))
-$lnk.TargetPath = Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"
-$lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'athena.ps1')`""
-$lnk.WorkingDirectory = $env:USERPROFILE
-$lnk.Description = "Start Athena"
-$lnk.Save()
-Write-Host "Added an Athena shortcut to your desktop"
+$startMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "Athena.lnk"
+foreach ($path in (Join-Path ([Environment]::GetFolderPath("Desktop")) "Athena.lnk"), $startMenu) {
+    $lnk = $shell.CreateShortcut($path)
+    $lnk.TargetPath = $pyw
+    $lnk.Arguments = "`"$(Join-Path $dest 'athena_app.pyw')`""
+    $lnk.WorkingDirectory = $dest
+    $lnk.IconLocation = "$(Join-Path $hudDest 'athena.ico'),0"
+    $lnk.Description = "Athena"
+    $lnk.Save()
+}
+Write-Host "Added Athena app shortcuts to your desktop and Start menu"
 
 # MCP server entry: OpenJarvis launches ai_team.py with uv, which fetches its dependencies.
 $uv = Get-Command uv -ErrorAction SilentlyContinue
@@ -122,4 +134,4 @@ Write-Host "Next:"
 Write-Host "  1. Edit $dest\USER.md (set your callsign)"
 Write-Host "  2. Set API keys for the AIs you want (see README), then open a NEW PowerShell window"
 Write-Host "  3. Check the team:  athena check"
-Write-Host "  4. Start her:       athena   (or the desktop shortcut)"
+Write-Host "  4. Start her:       the Athena app (desktop / Start menu), or 'athena' to chat in PowerShell"

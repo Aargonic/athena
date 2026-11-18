@@ -48,6 +48,12 @@ if ($keepHost)  { $cfg = $cfg -replace '(?ms)^(\[engine\.ollama\]\s*\r?\nhost\s*
 [IO.File]::WriteAllText($cfgPath, $cfg, (New-Object Text.UTF8Encoding $false))
 if ($keepModel) { Write-Host "Kept this machine's brain: $keepModel" }
 
+# Athena's interface (athena hud).
+$hudDest = Join-Path $dest "hud"
+New-Item -ItemType Directory -Force -Path $hudDest | Out-Null
+Copy-Item (Join-Path $src "hud\*") $hudDest -Recurse -Force
+Write-Host "Installed hud (Athena's interface)"
+
 # Remember where this project folder is (used by `athena export`).
 [IO.File]::WriteAllText((Join-Path $dest "source-folder.txt"), $src, (New-Object Text.UTF8Encoding $false))
 

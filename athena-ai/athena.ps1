@@ -1,7 +1,8 @@
 # Athena launcher.
 #   athena            start chatting (clears a lock Athena set last session)
 #   athena voice      start chatting by voice (press Enter, then speak)
-#   athena gui        chat in a browser window (only reachable from this PC)
+#   athena hud        Athena's own interface: her emblem, voice and panels, in its own window
+#   athena gui        OpenJarvis's standard chat window (only reachable from this PC)
 #   athena brief      morning brief: weather, headlines, reminders, read aloud ("athena brief text" = no voice)
 #   athena library    update the searchable library of your files (folders in library-folders.txt)
 #   athena local      local-only mode ON: nothing goes to Claude/Gemini/Groq/OpenRouter
@@ -78,6 +79,32 @@ switch ($Command.ToLower()) {
     "local"   { Set-Content -Path $lock -Value "manual" -NoNewline; Show-Mode; return }
     "cloud"   { Remove-Item $lock -ErrorAction SilentlyContinue; Show-Mode; return }
     "status"  { Show-Mode; return }
+    "hud"     {
+        Start-Brain
+        # 1. Her server (chat, tools, voice) on 127.0.0.1:8000, if not already running.
+        if (-not (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)) {
+            Write-Host "Starting Athena's server..." -ForegroundColor DarkGray
+            Start-Process $jarvis -ArgumentList "serve", "--host", "127.0.0.1", "--port", "8000" -WindowStyle Hidden
+        }
+        # 2. The interface itself on 127.0.0.1:5174 (an address her server already trusts).
+        $hudDir = Join-Path $home_ "hud"
+        if (-not (Get-NetTCPConnection -LocalPort 5174 -State Listen -ErrorAction SilentlyContinue)) {
+            Start-Process $py -ArgumentList "-m", "http.server", "5174", "--bind", "127.0.0.1", "--directory", "`"$hudDir`"" -WindowStyle Hidden
+        }
+        foreach ($i in 1..90) {
+            if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { break }
+            Start-Sleep -Seconds 1
+        }
+        # 3. Open it as its own app window (Edge or Chrome), no browser toolbars. F11 = full screen.
+        $url = "http://127.0.0.1:5174"
+        $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+                     "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+                     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+                     "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($browser) { Start-Process $browser -ArgumentList "--app=$url", "--start-maximized" } else { Start-Process $url }
+        Write-Host "Athena's interface is open. Press F11 in it for full screen." -ForegroundColor Cyan
+        return
+    }
     "nuc"     {
         $nucUser = if ($env:ATHENA_NUC_USER) { $env:ATHENA_NUC_USER } else { "athena" }
         & ssh -t "$nucUser@192.168.50.2" "~/.local/bin/athena $Option"

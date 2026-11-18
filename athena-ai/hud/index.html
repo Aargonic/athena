@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Athena</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --void: #0d0817;
+  --amethyst: #2a1050;
+  --amethyst-glow: #4b1f86;
+  --silver: #ece9f5;
+  --silver-dim: #b9b3cc;
+  --lilac: #b994ff;
+  --lilac-soft: #8d6bd6;
+  --glass: rgba(30, 16, 56, 0.62);
+  --glass-line: rgba(207, 190, 255, 0.22);
+  --serif: "Cinzel", "Trajan Pro", Georgia, serif;
+  --sans: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: radial-gradient(ellipse 70% 60% at 50% 45%, var(--amethyst-glow) 0%, var(--amethyst) 38%, var(--void) 100%);
+  color: var(--silver); font-family: var(--sans);
+}
+#stars { position: fixed; inset: 0; z-index: 0; }
+
+/* ---- top bar ---- */
+header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 22px 32px;
+}
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand svg { width: 44px; height: 44px; }
+.brand .word { font-family: var(--serif); font-weight: 700; letter-spacing: 0.32em; font-size: 20px; }
+.brand .motto { font-size: 10px; letter-spacing: 0.34em; color: var(--lilac); margin-top: 3px; }
+.chips { display: flex; gap: 10px; align-items: center; }
+.chip {
+  font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+  border: 1px solid var(--glass-line); border-radius: 999px; padding: 6px 12px;
+  background: rgba(20, 10, 40, 0.5); color: var(--silver-dim); display: flex; gap: 7px; align-items: center;
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #6b6280; }
+.dot.on { background: #7cf0b6; box-shadow: 0 0 8px #7cf0b6; }
+.dot.off { background: #ff7a8a; }
+.chip button { all: unset; cursor: pointer; }
+
+/* ---- the emblem ---- */
+#core {
+  position: fixed; z-index: 3; left: 50%; top: 46%;
+  width: min(46vh, 420px); aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  transition: all 0.9s cubic-bezier(.2,.8,.2,1);
+  cursor: pointer;
+}
+#core svg { width: 100%; height: 100%; overflow: visible; }
+#core .glow { filter: drop-shadow(0 0 6px rgba(185,148,255,0.65)) drop-shadow(0 0 22px rgba(120,70,220,0.45)); }
+.spin { transform-origin: 200px 200px; }
+#core.thinking .spin.a { animation: spin 6s linear infinite; }
+#core.thinking .spin.b { animation: spin 9s linear infinite reverse; }
+#core.thinking .vine { animation: shimmer 1.4s ease-in-out infinite; }
+#core.idle .breath { animation: breathe 5s ease-in-out infinite; transform-origin: 200px 200px; }
+#core.listening .ripple { animation: ripple 1.6s ease-out infinite; }
+#core.listening .ripple.r2 { animation-delay: 0.8s; }
+.ripple { opacity: 0; transform-origin: 200px 200px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.025); } }
+@keyframes shimmer { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes ripple { 0% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
+#core.docked { left: 150px; top: auto; bottom: 120px; transform: translate(-50%, 0); width: 170px; }
+
+/* ---- caption under the emblem ---- */
+#caption {
+  position: fixed; z-index: 4; left: 50%; top: calc(46% + min(23vh, 210px) + 28px);
+  transform: translateX(-50%); width: min(720px, 86vw); text-align: center;
+  font-size: 18px; line-height: 1.6; color: var(--silver); min-height: 2em;
+  transition: opacity 0.5s;
+}
+#caption .state { display: block; font-size: 11px; letter-spacing: 0.4em; text-transform: uppercase; color: var(--lilac); margin-bottom: 8px; }
+body.panels #caption { left: 150px; top: auto; bottom: 64px; width: 260px; font-size: 13px; }
+
+/* ---- result panels ---- */
+#panels {
+  position: fixed; z-index: 4; left: 320px; right: 32px; top: 96px; bottom: 120px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px;
+  align-content: start; overflow-y: auto; padding-right: 6px;
+  pointer-events: none; opacity: 0; transition: opacity 0.6s;
+}
+body.panels #panels { opacity: 1; pointer-events: auto; }
+.panel {
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 14px;
+  backdrop-filter: blur(14px); padding: 18px 20px 20px; position: relative;
+  animation: rise 0.6s cubic-bezier(.2,.8,.2,1) both;
+}
+.panel::before { content: ""; position: absolute; inset: -1px; border-radius: 14px; pointer-events: none;
+  background: linear-gradient(135deg, rgba(185,148,255,0.35), transparent 35%, transparent 70%, rgba(185,148,255,0.2)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; padding: 1px; }
+.panel.wide { grid-column: 1 / -1; }
+.panel h3 { font-family: var(--serif); font-size: 13px; letter-spacing: 0.24em; color: var(--lilac); margin-bottom: 10px; display: flex; justify-content: space-between; }
+.panel h3 button { all: unset; cursor: pointer; color: var(--silver-dim); font-family: var(--sans); letter-spacing: 0; }
+.panel .body { font-size: 15px; line-height: 1.65; color: var(--silver); }
+.panel .body p { margin: 0 0 10px; }
+.panel .body ul { margin: 0 0 10px 20px; }
+.panel .body code { font-family: Consolas, monospace; background: rgba(0,0,0,0.35); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+.panel pre { background: rgba(5, 2, 12, 0.75); border: 1px solid var(--glass-line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; margin: 6px 0 12px; }
+.panel pre code { background: none; padding: 0; font-size: 13px; line-height: 1.5; color: #e9e2ff; }
+.panel .meta { margin-top: 8px; font-size: 11px; letter-spacing: 0.12em; color: var(--silver-dim); text-transform: uppercase; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* ---- input bar ---- */
+#bar {
+  position: fixed; z-index: 6; left: 50%; bottom: 30px; transform: translateX(-50%);
+  width: min(760px, 92vw); display: flex; gap: 10px; align-items: center;
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 999px;
+  padding: 8px 8px 8px 22px; backdrop-filter: blur(14px);
+}
+#bar input { flex: 1; background: none; border: none; outline: none; color: var(--silver); font: 16px var(--sans); }
+#bar input::placeholder { color: var(--silver-dim); }
+.round {
+  width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--glass-line);
+  background: rgba(185,148,255,0.12); color: var(--silver); display: grid; place-items: center; cursor: pointer;
+}
+.round:hover { background: rgba(185,148,255,0.25); }
+.round.rec { background: #c03a5a; border-color: #ff9fb3; }
+.round svg { width: 18px; height: 18px; }
+#hint { position: fixed; z-index: 6; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--silver-dim); letter-spacing: 0.08em; }
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+
+<header>
+  <div class="brand">
+    <!-- Original helmeted-Athena line mark (in the style of your reference) -->
+    <svg viewBox="0 0 120 120" fill="none" stroke="var(--silver)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M30 58C30 32 52 16 76 20C92 23 102 36 104 52"/>
+      <path d="M44 22C52 10 74 6 90 14M58 14L56 6M70 12L70 3M82 14L86 6M94 20L100 13M101 30L109 26M104 42L113 41"/>
+      <path d="M26 60H74"/>
+      <circle cx="80" cy="56" r="6"/><circle cx="80" cy="56" r="2" fill="var(--silver)"/>
+      <path d="M34 62C32 70 28 74 28 78L23 84L29 87C27 92 30 96 35 95L40 102V114"/>
+      <path d="M40 68C44 66 48 66 52 68"/>
+      <path d="M86 60C96 72 98 88 92 104M80 64C88 78 88 92 80 108M72 66C78 80 76 96 66 114"/>
+      <path d="M52 106C60 104 68 106 74 112"/>
+    </svg>
+    <div>
+      <div class="word">ATHENA</div>
+      <div class="motto">WISDOM · STRATEGY · CRAFT</div>
+    </div>
+  </div>
+  <div class="chips">
+    <div class="chip"><span class="dot" id="srvDot"></span><span id="srvText">Connecting</span></div>
+    <div class="chip" id="brainChip">Brain —</div>
+    <div class="chip"><button id="voiceBtn" title="Speak replies aloud">Voice on</button></div>
+    <div class="chip"><button id="clearBtn" title="Start a new conversation">New chat</button></div>
+  </div>
+</header>
+
+<!-- The ornate A emblem: olive vine on the heavy stroke, Greek-key crossbar,
+     jewel apex, laurel at the base, inside a coin ring. -->
+<div id="core" class="idle" title="Click to talk">
+  <svg viewBox="0 0 400 400" aria-label="Athena">
+    <g class="ripple r1"><circle cx="200" cy="200" r="184" fill="none" stroke="var(--lilac)" stroke-width="2"/></g>
+    <g class="ripple r2"><circle cx="200" cy="200" r="184" fill="none" stroke="var(--lilac)" stroke-width="2"/></g>
+    <g class="glow">
+      <g class="spin b"><circle cx="200" cy="200" r="196" fill="none" stroke="var(--lilac-soft)" stroke-width="1" stroke-dasharray="2 9"/></g>
+      <g class="breath" id="breath">
+        <circle cx="200" cy="200" r="184" fill="none" stroke="var(--silver)" stroke-width="4"/>
+        <g class="spin a"><circle cx="200" cy="200" r="172" fill="none" stroke="var(--silver-dim)" stroke-width="1.6" stroke-dasharray="1.5 7"/></g>
+
+        <!-- thin left stroke and its foot serif -->
+        <path d="M196 72L124 318" stroke="var(--silver)" stroke-width="9" stroke-linecap="square"/>
+        <path d="M100 322H150" stroke="var(--silver)" stroke-width="9"/>
+        <!-- heavy right stroke, drawn as an outline so the vine can live inside it -->
+        <path d="M193 66H212L292 318H262Z" fill="none" stroke="var(--silver)" stroke-width="4" stroke-linejoin="miter"/>
+        <path d="M244 322H306" stroke="var(--silver)" stroke-width="9"/>
+        <!-- olive vine climbing the heavy stroke -->
+        <g class="vine">
+          <path d="M268 312C258 280 248 250 240 222C232 194 222 150 205 84" fill="none" stroke="var(--lilac)" stroke-width="2"/>
+          <g fill="var(--lilac)">
+            <ellipse cx="258" cy="286" rx="4" ry="10" transform="rotate(-40 258 286)"/>
+            <ellipse cx="252" cy="260" rx="4" ry="10" transform="rotate(35 252 260)"/>
+            <ellipse cx="243" cy="232" rx="4" ry="10" transform="rotate(-40 243 232)"/>
+            <ellipse cx="236" cy="204" rx="4" ry="10" transform="rotate(35 236 204)"/>
+            <ellipse cx="228" cy="176" rx="4" ry="10" transform="rotate(-40 228 176)"/>
+            <ellipse cx="221" cy="148" rx="4" ry="9" transform="rotate(35 221 148)"/>
+            <ellipse cx="214" cy="120" rx="3.5" ry="8" transform="rotate(-40 214 120)"/>
+          </g>
+        </g>
+        <!-- Greek-key crossbar -->
+        <rect x="156" y="226" width="96" height="22" fill="none" stroke="var(--silver)" stroke-width="3"/>
+        <path d="M162 243V231H170V239H166M174 243V231H182V239H178M186 243V231H194V239H190M198 243V231H206V239H202M210 243V231H218V239H214M222 243V231H230V239H226M234 243V231H242V239H238" fill="none" stroke="var(--lilac)" stroke-width="1.8"/>
+        <!-- jewel on the apex -->
+        <path d="M202 34L213 52L202 68L191 52Z" fill="var(--lilac)"/>
+        <!-- laurel at the base -->
+        <path d="M128 340Q202 372 276 340" fill="none" stroke="var(--silver-dim)" stroke-width="2"/>
+        <g fill="var(--lilac)">
+          <ellipse cx="146" cy="348" rx="4" ry="10" transform="rotate(-70 146 348)"/>
+          <ellipse cx="166" cy="355" rx="4" ry="10" transform="rotate(-78 166 355)"/>
+          <ellipse cx="186" cy="359" rx="4" ry="10" transform="rotate(-86 186 359)"/>
+          <ellipse cx="218" cy="359" rx="4" ry="10" transform="rotate(86 218 359)"/>
+          <ellipse cx="238" cy="355" rx="4" ry="10" transform="rotate(78 238 355)"/>
+          <ellipse cx="258" cy="348" rx="4" ry="10" transform="rotate(70 258 348)"/>
+          <circle cx="202" cy="361" r="5"/>
+        </g>
+      </g>
+    </g>
+  </svg>
+</div>
+
+<div id="caption"><span class="state" id="stateText">Online</span><span id="captionText">Good to see you. Type below, or click my emblem to talk.</span></div>
+<div id="panels"></div>
+
+<div id="bar">
+  <input id="msg" placeholder="Ask Athena anything…" autocomplete="off">
+  <button class="round" id="micBtn" title="Hold a conversation by voice (click to start, click to stop)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+  </button>
+  <button class="round" id="sendBtn" title="Send">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+  </button>
+</div>
+<div id="hint">Enter to send · click the emblem or mic to speak · Esc to close panels · F11 for full screen</div>
+
+<script>
+const API = "http://127.0.0.1:8000";
+const $ = (id) => document.getElementById(id);
+const core = $("core");
+let history = [];
+let speakOn = true;
+try { speakOn = localStorage.getItem("athena.voice") !== "off"; } catch (e) {}
+
+/* ---------------- starfield ---------------- */
+const cv = $("stars"), cx = cv.getContext("2d");
+let stars = [];
+function sizeStars() {
+  cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio;
+  const n = Math.round(innerWidth * innerHeight / 5200);
+  stars = Array.from({ length: n }, () => ({
+    x: Math.random() * cv.width, y: Math.random() * cv.height,
+    r: (Math.random() * 1.1 + 0.35) * devicePixelRatio, p: Math.random() * 6.28, s: 0.4 + Math.random() * 1.4,
+  }));
+}
+function drawStars(t) {
+  cx.clearRect(0, 0, cv.width, cv.height);
+  const speed = core.classList.contains("thinking") ? 3 : 1;
+  for (const s of stars) {
+    const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t / 1000 * s.s * speed + s.p));
+    cx.globalAlpha = a; cx.fillStyle = "#efe9ff";
+    cx.beginPath(); cx.arc(s.x, s.y, s.r, 0, 6.283); cx.fill();
+  }
+  requestAnimationFrame(drawStars);
+}
+addEventListener("resize", sizeStars); sizeStars(); requestAnimationFrame(drawStars);
+
+/* ---------------- state ---------------- */
+const STATE_TEXT = { idle: "Online", listening: "Listening", thinking: "Thinking", speaking: "Speaking", offline: "Offline" };
+function setState(s) {
+  core.classList.remove("idle", "listening", "thinking", "speaking");
+  core.classList.add(s === "offline" ? "idle" : s);
+  $("stateText").textContent = STATE_TEXT[s] || s;
+}
+function caption(text) { $("captionText").textContent = text; }
+
+/* ---------------- server status ---------------- */
+let brainModel = "";
+async function checkServer() {
+  try {
+    const r = await fetch(API + "/v1/info", { signal: AbortSignal.timeout(4000) });
+    const j = await r.json();
+    brainModel = j.model || brainModel;
+    $("srvDot").className = "dot on"; $("srvText").textContent = "Online";
+    if (brainModel) $("brainChip").textContent = "Brain " + brainModel;
+    return true;
+  } catch (e) {
+    $("srvDot").className = "dot off"; $("srvText").textContent = "Server offline";
+    return false;
+  }
+}
+checkServer(); setInterval(checkServer, 15000);
+
+/* ---------------- tiny markdown ---------------- */
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function md(text) {
+  const parts = text.split(/```(\w*)\n?([\s\S]*?)```/g);
+  let html = "";
+  for (let i = 0; i < parts.length; i++) {
+    if (i % 3 === 0) {
+      const blocks = esc(parts[i]).split(/\n{2,}/);
+      for (const b of blocks) {
+        if (!b.trim()) continue;
+        const inline = (x) => x.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+        if (/^\s*([-*]|\d+\.)\s/.test(b)) {
+          html += "<ul>" + b.split("\n").filter(Boolean).map((l) => "<li>" + inline(l.replace(/^\s*([-*]|\d+\.)\s/, "")) + "</li>").join("") + "</ul>";
+        } else html += "<p>" + inline(b).replace(/\n/g, "<br>") + "</p>";
+      }
+    } else if (i % 3 === 2) html += "<pre><code>" + esc(parts[i]) + "</code></pre>";
+  }
+  return html;
+}
+
+/* ---------------- panels ---------------- */
+function showPanel(title, text, meta) {
+  document.body.classList.add("panels");
+  core.classList.add("docked");
+  const p = document.createElement("div");
+  p.className = "panel" + (text.length > 900 || text.includes("```") ? " wide" : "");
+  p.innerHTML = `<h3><span>${esc(title)}</span><button title="Close">✕</button></h3><div class="body">${md(text)}</div>` +
+    (meta ? `<div class="meta">${esc(meta)}</div>` : "");
+  p.querySelector("button").onclick = () => { p.remove(); if (!$("panels").children.length) closePanels(); };
+  $("panels").prepend(p);
+}
+function closePanels() {
+  $("panels").innerHTML = ""; document.body.classList.remove("panels"); core.classList.remove("docked");
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape") closePanels(); });
+
+/* ---------------- talking to Athena ---------------- */
+async function ask(text) {
+  text = text.trim(); if (!text) return;
+  history.push({ role: "user", content: text });
+  setState("thinking"); caption("“" + text + "”");
+  let reply = "", meta = "";
+  try {
+    if (!brainModel) await checkServer();
+    const r = await fetch(API + "/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: brainModel, messages: history.slice(-12), stream: false }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.statusText);
+    const m = j.choices?.[0]?.message || {};
+    reply = (m.content || "").trim() || "(No reply.)";
+    const tools = (m.tool_calls || []).map((t) => t.function?.name).filter(Boolean);
+    meta = [j.model, tools.length ? "used " + [...new Set(tools)].join(", ") : ""].filter(Boolean).join(" · ");
+  } catch (e) {
+    const online = await checkServer();
+    reply = online ? "Something went wrong on my side: " + e.message : "I can't reach my server right now. Start me with: athena hud";
+    setState("idle"); caption(reply); history.pop(); return;
+  }
+  history.push({ role: "assistant", content: reply });
+  const long = reply.length > 280 || reply.includes("```") || reply.split("\n").length > 4;
+  if (long) { showPanel("Athena", reply, meta); caption(reply.split(/\n/)[0].slice(0, 160)); }
+  else caption(reply);
+  if (speakOn) await speak(long ? reply.replace(/```[\s\S]*?```/g, " I've put the code on screen. ") : reply);
+  setState("idle");
+}
+
+/* ---------------- her voice (Kokoro, via her server) ---------------- */
+let audioCtx;
+async function speak(text) {
+  const plain = text.replace(/[*_#`>|\[\]]/g, "").slice(0, 3000);
+  try {
+    const r = await fetch(API + "/v1/speech/synthesize", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: plain }),
+    });
+    if (!r.ok) return;
+    audioCtx = audioCtx || new AudioContext();
+    const buf = await audioCtx.decodeAudioData(await r.arrayBuffer());
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const an = audioCtx.createAnalyser(); an.fftSize = 512;
+    src.connect(an); an.connect(audioCtx.destination);
+    const data = new Uint8Array(an.fftSize);
+    setState("speaking");
+    const breath = $("breath");
+    let live = true;
+    (function pulse() {
+      if (!live) return;
+      an.getByteTimeDomainData(data);
+      let sum = 0; for (const v of data) sum += (v - 128) ** 2;
+      const lvl = Math.min(1, Math.sqrt(sum / data.length) / 40);
+      breath.style.transform = `scale(${1 + lvl * 0.07})`;
+      requestAnimationFrame(pulse);
+    })();
+    await new Promise((res) => { src.onended = res; src.start(); });
+    live = false; breath.style.transform = "";
+  } catch (e) { /* voice add-on missing: stay silent */ }
+}
+
+/* ---------------- listening (your mic -> her server's speech-to-text) ---------------- */
+let rec, chunks = [];
+async function toggleMic() {
+  if (rec && rec.state === "recording") { rec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    rec = new MediaRecorder(stream); chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      $("micBtn").classList.remove("rec");
+      setState("thinking"); caption("Transcribing…");
+      const fd = new FormData();
+      fd.append("file", new Blob(chunks, { type: "audio/webm" }), "speech.webm");
+      try {
+        const r = await fetch(API + "/v1/speech/transcribe", { method: "POST", body: fd });
+        const j = await r.json();
+        const said = (j.text || "").trim();
+        if (said) ask(said); else { setState("idle"); caption("I didn't catch that."); }
+      } catch (e) { setState("idle"); caption("Speech-to-text isn't available on my server."); }
+    };
+    rec.start(); $("micBtn").classList.add("rec");
+    setState("listening"); caption("Listening… click again when you're done.");
+  } catch (e) { caption("I can't use the microphone. Allow it in the browser and try again."); }
+}
+
+/* ---------------- controls ---------------- */
+$("sendBtn").onclick = () => { ask($("msg").value); $("msg").value = ""; };
+$("msg").addEventListener("keydown", (e) => { if (e.key === "Enter") { ask($("msg").value); $("msg").value = ""; } });
+$("micBtn").onclick = toggleMic;
+core.onclick = toggleMic;
+$("voiceBtn").textContent = speakOn ? "Voice on" : "Voice off";
+$("voiceBtn").onclick = () => {
+  speakOn = !speakOn; $("voiceBtn").textContent = speakOn ? "Voice on" : "Voice off";
+  try { localStorage.setItem("athena.voice", speakOn ? "on" : "off"); } catch (e) {}
+};
+$("clearBtn").onclick = () => { history = []; closePanels(); caption("New conversation. What's next?"); };
+$("msg").focus();
+</script>
+</body>
+</html>

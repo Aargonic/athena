@@ -93,14 +93,17 @@ def connect_nuc(status) -> str | None:
     if r.returncode != 0:
         log(f"NUC: athena serve exit {r.returncode}: {r.stderr.decode(errors='replace')[-300:]}")
         return None
-    if not listening(8001):
+    # 8001 -> her server; 8002 -> the brain router (so the Brain chip shows PC or NUC).
+    for local, remote in ((8001, 8000), (8002, 11435)):
+        if listening(local):
+            continue
         status("Connecting over the cable…")
         children.append(subprocess.Popen(
             SSH + ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
-                   "-L", "8001:127.0.0.1:8000", f"{NUC_USER}@{NUC}"],
+                   "-L", f"{local}:127.0.0.1:{remote}", f"{NUC_USER}@{NUC}"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=NO_WINDOW))
-        if not wait_for(8001, 15):
+        if not wait_for(local, 15) and local == 8001:
             return None
     return "http://127.0.0.1:8001"
 
@@ -200,7 +203,7 @@ def _boot(window) -> None:
         return
     url = "http://127.0.0.1:5174/"
     if where:
-        url += f"?api={api}&where={where}"
+        url += f"?api={api}&where={where}&brain=http://127.0.0.1:8002"
     log(f"opening {url}")
     window.load_url(url)
 

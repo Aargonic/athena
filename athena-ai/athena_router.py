@@ -96,6 +96,18 @@ class PcWatch:
 WATCH = PcWatch()
 
 
+def _loaded_local_model() -> str | None:
+    """The NUC's own brain: the model its Ollama has loaded (kept loaded by athena-preload)."""
+    try:
+        c = _conn(CFG["local"], timeout=2)
+        c.request("GET", "/api/ps")
+        models = json.loads(c.getresponse().read()).get("models", [])
+        c.close()
+        return models[0]["name"] if models else None
+    except (OSError, ValueError, KeyError, IndexError, http.client.HTTPException):
+        return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -161,7 +173,25 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_GET(self):
+        if self.path == "/athena/brain":
+            return self._brain()
         self._handle("GET")
+
+    def _brain(self) -> None:
+        """Which brain answers right now, for the interface's Brain chip."""
+        if WATCH.pc_up():
+            info = {"model": CFG["pc_model"], "where": "PC", "power_mode": True}
+        else:
+            info = {"model": _loaded_local_model(), "where": "NUC", "power_mode": False}
+        body = json.dumps(info).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        # The interface is served from 127.0.0.1:5174 and reaches this through an SSH tunnel.
+        self.send_header("Access-Control-Allow-Origin", "http://127.0.0.1:5174")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         self._handle("POST")

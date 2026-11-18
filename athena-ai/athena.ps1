@@ -98,6 +98,11 @@ switch ($Command.ToLower()) {
                     Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                         "-o", "ServerAliveInterval=30", "-L", "8001:127.0.0.1:8000", "$nucUser@192.168.50.2" -WindowStyle Hidden
                 }
+                # 8002 -> the NUC's brain router, so the Brain chip shows whether the PC or NUC answers.
+                if (-not (Get-NetTCPConnection -LocalPort 8002 -State Listen -ErrorAction SilentlyContinue)) {
+                    Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                        "-o", "ServerAliveInterval=30", "-L", "8002:127.0.0.1:11435", "$nucUser@192.168.50.2" -WindowStyle Hidden
+                }
                 $apiPort = 8001; $where = "nuc"
             } else { Write-Warning "The NUC's server didn't start; using this PC's Athena instead." }
         }
@@ -119,7 +124,7 @@ switch ($Command.ToLower()) {
         }
         # 3. Open it as its own app window (Edge or Chrome), no browser toolbars. F11 = full screen.
         $url = "http://127.0.0.1:5174"
-        if ($where) { $url += "/?api=http://127.0.0.1:$apiPort&where=$where" }
+        if ($where) { $url += "/?api=http://127.0.0.1:$apiPort&where=$where&brain=http://127.0.0.1:8002" }
         $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
                      "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
                      "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",

@@ -221,6 +221,8 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 const PARAMS = new URLSearchParams(location.search);
 const API = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("api") || "") ? PARAMS.get("api") : "http://127.0.0.1:8000";
 const WHERE = PARAMS.get("where") === "nuc" ? "NUC" : "";
+// The NUC's brain router (tunnelled), which knows whether the PC's brain or the NUC's answers.
+const BRAIN = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("brain") || "") ? PARAMS.get("brain") : "";
 const $ = (id) => document.getElementById(id);
 const core = $("core");
 let history = [];
@@ -267,7 +269,14 @@ async function checkServer() {
     const j = await r.json();
     brainModel = j.model || brainModel;
     $("srvDot").className = "dot on"; $("srvText").textContent = WHERE ? "Online · " + WHERE : "Online";
-    if (brainModel) $("brainChip").textContent = "Brain " + brainModel;
+    let label = brainModel ? "Brain " + brainModel : "";
+    if (BRAIN) {
+      try {
+        const b = await (await fetch(BRAIN + "/athena/brain", { signal: AbortSignal.timeout(4000) })).json();
+        if (b.model) label = "Brain " + b.model + " · " + b.where;
+      } catch (e) { /* router unreachable: keep the server's own default */ }
+    }
+    if (label) $("brainChip").textContent = label;
     return true;
   } catch (e) {
     $("srvDot").className = "dot off"; $("srvText").textContent = "Server offline";

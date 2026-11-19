@@ -227,6 +227,19 @@ class Handler(BaseHTTPRequestHandler):
         self._handle("DELETE")
 
 
+class StatusOnlyHandler(Handler):
+    def do_GET(self):
+        if self.path == "/athena/brain":
+            return self._brain()
+        self.send_error(404, "status only")
+
+    def do_POST(self):
+        self.send_error(404, "status only")
+
+    def do_DELETE(self):
+        self.send_error(404, "status only")
+
+
 def main() -> None:
     if "--status" in sys.argv:
         print("Power mode ON: Athena is using your gaming PC's brain." if PcWatch.check_now() else
@@ -234,6 +247,11 @@ def main() -> None:
         return
     port = int(CFG["listen_port"])
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # Status-only port for the HUD's Brain chip (tunnelled to the PC). It answers
+    # /athena/brain and nothing else, so the tunnel can't be used to drive Ollama
+    # (chat, pull or delete models) from the PC.
+    status = ThreadingHTTPServer(("127.0.0.1", port + 1), StatusOnlyHandler)
+    threading.Thread(target=status.serve_forever, daemon=True).start()
     print(f"[router] listening on 127.0.0.1:{port}; PC brain at {CFG['pc']} ({CFG['pc_model']})", flush=True)
     WATCH.pc_up()
     server.serve_forever()

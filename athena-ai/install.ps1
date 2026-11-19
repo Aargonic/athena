@@ -131,6 +131,15 @@ if (-not (Test-Path $tokenFile)) {
     [IO.File]::WriteAllText($tokenFile, (-join ($bytes | ForEach-Object { $_.ToString("x2") })))
     Write-Host "Created the hands token"
 }
+# Athena's server key: every /v1 request to her server must carry it. Owner-only file;
+# deploy-to-nuc.ps1 copies it to the NUC.
+$serverKey = Join-Path $dest "server.key"
+if (-not (Test-Path $serverKey)) {
+    $bytes = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    [IO.File]::WriteAllText($serverKey, "oj_sk_" + [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
+    Write-Host "Created Athena's server key"
+}
 $startup = Join-Path ([Environment]::GetFolderPath("Startup")) "Athena Hands.lnk"
 $lnk = $shell.CreateShortcut($startup)
 $lnk.TargetPath = $pyw

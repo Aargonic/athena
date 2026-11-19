@@ -221,6 +221,18 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 const PARAMS = new URLSearchParams(location.search);
 const API = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("api") || "") ? PARAMS.get("api") : "http://127.0.0.1:8000";
 const WHERE = PARAMS.get("where") === "nuc" ? "NUC" : "";
+// Athena's server key. From the Athena app's in-memory bridge, or (athena hud in a browser)
+// from the URL fragment, which browsers never send to a server; it's wiped at once. It is
+// never in a web file, so other programs on the PC can't fetch it over 127.0.0.1.
+let KEY = "";
+const keyReady = (async () => {
+  const m = location.hash.match(/key=([^&]+)/);
+  if (m) { KEY = decodeURIComponent(m[1]); history.replaceState(null, "", location.pathname + location.search); return; }
+  for (let i = 0; i < 50 && !(window.pywebview && window.pywebview.api && window.pywebview.api.server_key); i++)
+    await new Promise((r) => setTimeout(r, 100));
+  try { if (window.pywebview && window.pywebview.api && window.pywebview.api.server_key) KEY = await window.pywebview.api.server_key(); } catch (e) {}
+})();
+function authed(extra = {}) { return KEY ? { ...extra, Authorization: "Bearer " + KEY } : extra; }
 // The NUC's brain router (tunnelled), which knows whether the PC's brain or the NUC's answers.
 const BRAIN = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("brain") || "") ? PARAMS.get("brain") : "";
 const $ = (id) => document.getElementById(id);
@@ -265,7 +277,9 @@ function caption(text) { $("captionText").textContent = text; }
 let brainModel = "";
 async function checkServer() {
   try {
-    const r = await fetch(API + "/v1/info", { signal: AbortSignal.timeout(4000) });
+    await keyReady;
+    const r = await fetch(API + "/v1/info", { headers: authed(), signal: AbortSignal.timeout(4000) });
+    if (r.status === 401) throw new Error("server key missing or wrong");
     const j = await r.json();
     brainModel = j.model || brainModel;
     $("srvDot").className = "dot on"; $("srvText").textContent = WHERE ? "Online · " + WHERE : "Online";
@@ -338,7 +352,7 @@ async function ask(text) {
   try {
     if (!brainModel) await checkServer();
     const r = await fetch(API + "/v1/chat/completions", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: authed({ "Content-Type": "application/json" }),
       body: JSON.stringify({ model: brainModel, messages: history.slice(-12), stream: false }),
     });
     const j = await r.json();
@@ -367,7 +381,7 @@ async function speak(text) {
   const plain = text.replace(/[*_#`>|\[\]]/g, "").slice(0, 3000);
   try {
     const r = await fetch(API + "/v1/speech/synthesize", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: plain }),
+      method: "POST", headers: authed({ "Content-Type": "application/json" }), body: JSON.stringify({ text: plain }),
     });
     if (!r.ok) return;
     audioCtx = audioCtx || new AudioContext();
@@ -407,7 +421,7 @@ async function toggleMic() {
       const fd = new FormData();
       fd.append("file", new Blob(chunks, { type: "audio/webm" }), "speech.webm");
       try {
-        const r = await fetch(API + "/v1/speech/transcribe", { method: "POST", body: fd });
+        const r = await fetch(API + "/v1/speech/transcribe", { method: "POST", headers: authed(), body: fd });
         const j = await r.json();
         const said = (j.text || "").trim();
         if (said) ask(said); else { setState("idle"); caption("I didn't catch that."); }

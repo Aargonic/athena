@@ -102,10 +102,13 @@ def send(batch: list[dict]) -> list[dict]:
 def chat(text: str) -> str:
     """Ask the NUC's Athena through the app's tunnel (127.0.0.1:8001), like the HUD does."""
     import urllib.request
-    model = json.loads(urllib.request.urlopen("http://127.0.0.1:8001/v1/info", timeout=10).read())["model"]
+    key = (H.HOME / "server.key").read_text(encoding="utf-8").strip()
+    auth = {"Authorization": "Bearer " + key}
+    info = urllib.request.Request("http://127.0.0.1:8001/v1/info", headers=auth)
+    model = json.loads(urllib.request.urlopen(info, timeout=10).read())["model"]
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": text}]}).encode()
     req = urllib.request.Request("http://127.0.0.1:8001/v1/chat/completions", data=body,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", **auth})
     j = json.loads(urllib.request.urlopen(req, timeout=900).read())
     return j["choices"][0]["message"].get("content") or ""
 

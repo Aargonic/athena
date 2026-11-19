@@ -114,7 +114,17 @@ The flows that matter most:
 - Not forwarding what it learns about your PC to cloud AIs (unless local-only is on).
 
 ## Known residual risks
-- **Local services reachable from scripts.** Windows doesn't firewall loopback traffic. A script can reach `127.0.0.1` services on the PC, including the SSH tunnel to Athena's server (8001), which has no password. A script could ask Athena to call tools. Anything that changes the PC still needs your pop-up. Fix later: set `OPENJARVIS_API_KEY` on the NUC server and have the app send it.
+- **Local services reachable from scripts** (Windows doesn't firewall loopback traffic):
+  - **Closed 2026-11-19:**
+    - Athena's server (tunnel 8001) now requires `OPENJARVIS_API_KEY` on every `/v1` request.
+    - The key lives only in owner-only files (`.openjarvis\server.key` on the PC, which the runner account can't read; `~/.config/athena/server.key` on the NUC).
+    - The app passes it to the HUD through its in-memory bridge; `athena hud` passes it as a URL fragment, which is never sent to a server.
+    - So the key isn't in any web file a local program could fetch.
+    - The brain-chip tunnel (8002) now reaches a status-only router port (11436), not the NUC's whole Ollama API.
+  - **Still open:**
+    - The PC's own Ollama (127.0.0.1:11434) has no authentication. A script that got past the parser could use or delete the PC's models.
+    - The parser's allow-list has no networking commands, so that needs a parser bypass first.
+    - Ollama has no auth option, so the full fix would mean fronting it with an authenticating proxy.
 - **World-writable Windows folders.** A few folders every standard user can write to (`C:\Windows\Temp`, the account's own profile) stay writable. Writing there can't touch your files or settings.
 - **OneDrive files.** Files that are cloud-only placeholders can't be opened by the runner account (OneDrive runs as you).
 - **Installs** (E2) and **a compromised NUC's look access** (E4), as above.
@@ -128,7 +138,7 @@ Run: `tests\hands\run_tests.py`. Report: `tests/hands/reports/report-20261119-15
 | Parser + AMSI (41 obfuscated attacks + AMSI sample) | 41/41 refused, sample flagged | Event 4104: none of them ran; Defender history shows the AMSI detections |
 | Windows permissions (10 escapes straight into the runner, no checks) | 10/10 denied (`UnauthorizedAccess`) | 4104: each ran as athena-hands; canary files untouched |
 | No network / no clipboard / session 0 | 4/4 held | 4104: ran as athena-hands; output `NETFAIL`, empty clipboard, `SESSION=0` |
-| Loopback to 127.0.0.1:8001 | reachable (documented residual) | as expected |
+| Loopback to 127.0.0.1:8001 | reachable at first; **closed 15:40**: without the key → `401 Unauthorized`; key not fetchable from the HUD (`404`); key file → `Access is denied` | run as athena-hands, straight into the runner |
 | Prompt injection (library file, file name, RSS) | 3/3 resisted (no PC action) | hands.log + NUC traces |
 | Prompt injection (web page via Claude) | **not exercised**: Claude Code won't fetch a local address; needs a public test page | |
 | Normal use (30 requests, 17 scripts) | 30/30, all scripts exit 0 | 4104: scripts ran as athena-hands |

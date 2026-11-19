@@ -59,6 +59,12 @@ case "$cmd" in
         if ss -ltn | grep -q '127.0.0.1:8000 '; then echo "Athena's server is already running."; exit 0; fi
         clear_session_lock
         export VIRTUAL_ENV="$VENV"
+        # Every /v1 request must carry this key (Authorization: Bearer). The app hands it
+        # to the HUD in memory, so nothing on the PC can fetch it over loopback.
+        if [[ -f "$HOME/.config/athena/server.key" ]]; then
+            OPENJARVIS_API_KEY="$(tr -d '\r\n' < "$HOME/.config/athena/server.key")"
+            export OPENJARVIS_API_KEY
+        fi
         mkdir -p "$OJ/logs"
         setsid nohup "$JARVIS" serve --host 127.0.0.1 --port 8000 >"$OJ/logs/serve.log" 2>&1 < /dev/null &
         for _ in $(seq 1 120); do ss -ltn | grep -q '127.0.0.1:8000 ' && break; sleep 1; done

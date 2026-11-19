@@ -99,10 +99,10 @@ switch ($Command.ToLower()) {
                     Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                         "-o", "ServerAliveInterval=30", "-L", "8001:127.0.0.1:8000", "$nucUser@192.168.50.2" -WindowStyle Hidden
                 }
-                # 8002 -> the NUC's brain router, so the Brain chip shows whether the PC or NUC answers.
+                # 8002 -> the router's status-only port (11436), so the Brain chip shows which brain answered.
                 if (-not (Get-NetTCPConnection -LocalPort 8002 -State Listen -ErrorAction SilentlyContinue)) {
                     Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
-                        "-o", "ServerAliveInterval=30", "-L", "8002:127.0.0.1:11435", "$nucUser@192.168.50.2" -WindowStyle Hidden
+                        "-o", "ServerAliveInterval=30", "-L", "8002:127.0.0.1:11436", "$nucUser@192.168.50.2" -WindowStyle Hidden
                 }
                 $apiPort = 8001; $where = "nuc"
             } else { Write-Warning "The NUC's server didn't start; using this PC's Athena instead." }
@@ -111,6 +111,8 @@ switch ($Command.ToLower()) {
             Start-Brain
             if (-not (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)) {
                 Write-Host "Starting Athena's server..." -ForegroundColor DarkGray
+                $keyFile = Join-Path $home_ "server.key"
+                if (Test-Path $keyFile) { $env:OPENJARVIS_API_KEY = (Get-Content $keyFile -Raw).Trim() }
                 Start-Process $jarvis -ArgumentList "serve", "--host", "127.0.0.1", "--port", "8000" -WindowStyle Hidden
             }
         }
@@ -126,6 +128,10 @@ switch ($Command.ToLower()) {
         # 3. Open it as its own app window (Edge or Chrome), no browser toolbars. F11 = full screen.
         $url = "http://127.0.0.1:5174"
         if ($where) { $url += "/?api=http://127.0.0.1:$apiPort&where=$where&brain=http://127.0.0.1:8002" }
+        # The server key travels in the #fragment: browsers never send it to any server,
+        # and the HUD wipes it from the address at once.
+        $keyFile = Join-Path $home_ "server.key"
+        if (Test-Path $keyFile) { $url += "#key=" + [uri]::EscapeDataString((Get-Content $keyFile -Raw).Trim()) }
         $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
                      "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
                      "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",

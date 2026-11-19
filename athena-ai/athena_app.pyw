@@ -93,8 +93,8 @@ def connect_nuc(status) -> str | None:
     if r.returncode != 0:
         log(f"NUC: athena serve exit {r.returncode}: {r.stderr.decode(errors='replace')[-300:]}")
         return None
-    # 8001 -> her server; 8002 -> the brain router (so the Brain chip shows PC or NUC).
-    for local, remote in ((8001, 8000), (8002, 11435)):
+    # 8001 -> her server (needs the key); 8002 -> the router's status-only port (Brain chip).
+    for local, remote in ((8001, 8000), (8002, 11436)):
         if listening(local):
             continue
         status("Connecting over the cable…")
@@ -121,6 +121,8 @@ def start_pc(status) -> str | None:
     if not listening(8000):
         status("Starting Athena…")
         env = dict(os.environ, VIRTUAL_ENV=str(SCRIPTS.parent))
+        if server_key():
+            env["OPENJARVIS_API_KEY"] = server_key()
         # Left running after the window closes, like `athena hud`, so reopening is instant.
         subprocess.Popen([str(JARVIS), "serve", "--host", "127.0.0.1", "--port", "8000"],
                          env=env, creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
@@ -226,11 +228,23 @@ def _boot(window) -> None:
     window.load_url(url)
 
 
+KEY_FILE = HOME / "server.key"
+
+
+def server_key() -> str:
+    return KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else ""
+
+
 class Api:
-    """Called from the interface (window.pywebview.api) — F11 for full screen."""
+    """Called from the interface (window.pywebview.api): full screen, and the server key.
+    The key reaches the HUD only through this bridge (in memory), never as a web file,
+    so other programs on the PC can't fetch it over 127.0.0.1."""
 
     def __init__(self) -> None:
         self.window = None
+
+    def server_key(self) -> str:
+        return server_key()
 
     def toggle_fullscreen(self) -> None:
         if self.window:

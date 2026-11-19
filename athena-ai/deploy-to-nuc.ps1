@@ -83,6 +83,14 @@ if (Test-Path $handsToken) {
     Write-Host "Sent the hands token" -ForegroundColor Green
 }
 
+# Athena's server key: the NUC's server requires it on every /v1 request.
+$serverKey = Join-Path $env:USERPROFILE ".openjarvis\server.key"
+if (Test-Path $serverKey) {
+    (Get-Content $serverKey -Raw).Trim() + "`n" | & ssh @sshOpts $target "umask 077; mkdir -p ~/.config/athena; tr -d '\r' > ~/.config/athena/server.key"
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't send the server key to the NUC." }
+    Write-Host "Sent the server key" -ForegroundColor Green
+}
+
 # The PC's cable MAC address lets Athena wake this PC.
 $mac = ""
 $cableIp = Get-NetIPAddress -IPAddress 192.168.50.1 -ErrorAction SilentlyContinue

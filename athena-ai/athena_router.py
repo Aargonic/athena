@@ -96,6 +96,24 @@ class PcWatch:
 WATCH = PcWatch()
 
 
+LAST_REPLY: dict = {}
+_last_lock = threading.Lock()
+
+
+def _record_reply(tail: bytes, where: str) -> None:
+    """Note which model actually wrote the last reply, from the "model" field of the
+    final JSON object Ollama sent (streamed or not)."""
+    for line in reversed(tail.decode("utf-8", errors="replace").strip().splitlines()):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("model"):
+            with _last_lock:
+                LAST_REPLY.update(model=obj["model"], where=where, at=time.time())
+            return
+
+
 def _loaded_local_model() -> str | None:
     """The NUC's own brain: the model its Ollama has loaded (kept loaded by athena-preload)."""
     try:
@@ -152,12 +170,15 @@ class Handler(BaseHTTPRequestHandler):
                 upstream.close()
                 continue
             try:
-                self._relay(resp)
+                tail = self._relay(resp)
             finally:
                 upstream.close()
+            if is_chat and resp.status == 200:
+                _record_reply(tail, "PC" if base == CFG["pc"] else "NUC")
             return
 
-    def _relay(self, resp: http.client.HTTPResponse) -> None:
+    def _relay(self, resp: http.client.HTTPResponse) -> bytes:
+        """Stream the response through; return its last bytes (the final JSON object)."""
         self.send_response(resp.status)
         for k, v in resp.getheaders():
             if k.lower() not in HOP_HEADERS:
@@ -165,12 +186,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Transfer-Encoding", "chunked")
         self.send_header("Connection", "close")
         self.end_headers()
+        tail = b""
         while chunk := resp.read1(65536):  # stream tokens through as they arrive
             self.wfile.write(f"{len(chunk):X}\r\n".encode() + chunk + b"\r\n")
             self.wfile.flush()
+            tail = (tail + chunk)[-8192:]
         self.wfile.write(b"0\r\n\r\n")
         self.wfile.flush()
         self.close_connection = True
+        return tail
 
     def do_GET(self):
         if self.path == "/athena/brain":
@@ -178,11 +202,14 @@ class Handler(BaseHTTPRequestHandler):
         self._handle("GET")
 
     def _brain(self) -> None:
-        """Which brain answers right now, for the interface's Brain chip."""
+        """For the interface's Brain chip: which brain produced the last reply (read from
+        that reply itself) and which one the next reply will most likely use."""
         if WATCH.pc_up():
             info = {"model": CFG["pc_model"], "where": "PC", "power_mode": True}
         else:
             info = {"model": _loaded_local_model(), "where": "NUC", "power_mode": False}
+        with _last_lock:
+            info["last_reply"] = dict(LAST_REPLY) if LAST_REPLY else None
         body = json.dumps(info).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

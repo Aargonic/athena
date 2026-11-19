@@ -130,6 +130,21 @@ def start_pc(status) -> str | None:
     return "http://127.0.0.1:8000"
 
 
+def prewarm_pc_brain() -> None:
+    import json
+    import urllib.request
+    try:
+        cfg = json.loads((HOME / "router.json").read_text(encoding="utf-8")) if (HOME / "router.json").exists() else {}
+        model = cfg.get("pc_model", "qwen3.5:35b-a3b")
+        # Same context size as Athena's real requests, or Ollama would reload on the first one.
+        body = json.dumps({"model": model, "keep_alive": "30m", "options": {"num_ctx": 16384}}).encode()
+        urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/generate", data=body,
+                                                      headers={"Content-Type": "application/json"}), timeout=300).read()
+        log(f"pre-warmed {model}")
+    except Exception as e:
+        log(f"pre-warm skipped: {e!r}")
+
+
 # ------------------------------------------------------------------ window
 LOADING = """<!doctype html><html><head><meta charset="utf-8"><style>
 html{height:100%;background:radial-gradient(ellipse at center,#2a1450 0%,#0d0718 70%)}
@@ -201,6 +216,9 @@ def _boot(window) -> None:
     if not api:
         status("Athena's server didn't start. Try `athena hud` in PowerShell to see why.")
         return
+    # Start loading the PC's brain now, so the ~65 s cold load happens while you type
+    # (measured in bench/results/brain_bench.md). Harmless if it's already loaded.
+    threading.Thread(target=prewarm_pc_brain, daemon=True).start()
     url = "http://127.0.0.1:5174/"
     if where:
         url += f"?api={api}&where={where}&brain=http://127.0.0.1:8002"

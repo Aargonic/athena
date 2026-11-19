@@ -273,7 +273,11 @@ async function checkServer() {
     if (BRAIN) {
       try {
         const b = await (await fetch(BRAIN + "/athena/brain", { signal: AbortSignal.timeout(4000) })).json();
-        if (b.model) label = "Brain " + b.model + " · " + b.where;
+        // The brain that actually wrote the last reply (read from that reply); before the
+        // first reply, the one the next reply will most likely use.
+        if (b.last_reply && b.last_reply.model) label = "Brain " + b.last_reply.model + " · " + b.last_reply.where;
+        else if (b.model) label = "Brain " + b.model + " · " + b.where + " (next)";
+        $("brainChip").title = b.model ? "Next reply: " + b.model + " on the " + b.where : "";
       } catch (e) { /* router unreachable: keep the server's own default */ }
     }
     if (label) $("brainChip").textContent = label;
@@ -349,6 +353,7 @@ async function ask(text) {
     setState("idle"); caption(reply); history.pop(); return;
   }
   history.push({ role: "assistant", content: reply });
+  checkServer();   // refresh the Brain chip from the reply that just came back
   const long = reply.length > 280 || reply.includes("```") || reply.split("\n").length > 4;
   if (long) { showPanel("Athena", reply, meta); caption(reply.split(/\n/)[0].slice(0, 160)); }
   else caption(reply);

@@ -3,3 +3,5 @@ __pycache__/
 *.bak-*
 # Your exported profile and memories (athena export) stay out of the history.
 athena-ai/personal/
+athena-ai/bench/data/
+athena-ai/bench/results/raw/

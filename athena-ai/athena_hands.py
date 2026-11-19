@@ -1,47 +1,43 @@
-"""Athena's hands: lets the NUC's Athena look at and act on this PC, safely.
+"""Athena's hands: lets the NUC's Athena look at and act on this PC, within limits that
+Windows enforces. Threat model and the full list of guarantees: docs/THREAT-MODEL.md.
 
-Runs on the gaming PC in your own Windows session (started at sign-in by the
-"Athena Hands" shortcut in your Startup folder). Listens ONLY on the direct cable
-(192.168.50.1:8765); the firewall lets only the NUC in, and every request must carry
-the secret token in hands.token.
+Runs on the gaming PC in your own Windows session (Startup folder). Listens only on
+the direct cable (192.168.50.1:8765); the firewall admits only the NUC, and every
+request must be signed (HMAC-SHA256 over timestamp + one-time number + body).
 
 What Athena can do, by risk level
   look     (no pop-up)  system_info, installed_apps, processes, startup_items, updates,
                         list_apps, list_folder
-  everyday (no pop-up)  open_app, close_app (asks the app to close; it can still ask you
-                        to save), media, lock, open_folder
-  change   (pop-up)     open_url, kill_app, sleep, restart, shutdown,
-                        run_script (preview first), install / upgrade / uninstall
-                        (winget, restore point first)
+  everyday (no pop-up)  open_app, close_app (polite), media, lock, open_folder
+  change   (pop-up)     open_url, kill_app, sleep, restart, shutdown, run_script,
+                        install / upgrade / uninstall (winget, restore point first)
 
-Safety
-  - Every change shows an Athena pop-up on this PC: what, why, your own words that
-    asked for it, and a preview. No answer in 60 seconds = denied.
-  - Scripts get a dry run first: PowerShell's -WhatIf for every command, restricted
-    language, and no access to other programs; anything it would touch outside the
-    folders in hands-folders.txt blocks the script.
-  - Scripts run as you, never as administrator, so Windows and Program Files are
-    protected by Windows itself; known-dangerous commands are refused outright.
-  - Installs make a Windows restore point first (you approve that with Windows' own
-    UAC prompt); if no restore point can be made, nothing is installed.
-  - Injection guard: actions must quote your own words; anything that looks like it
-    came from a web page or file instead of you is refused.
-  - Kill switch: `athena hands off` (or create HANDS_OFF) refuses everything until
-    `athena hands on`. Rate limited. Every request is logged in logs/hands.log.
+Scripts (run_script) go through, in order:
+  1. PowerShell's own parser: an allow-list of commands and .NET types; no dynamic or
+     string-built commands, no Invoke-Expression, no reflection, no other programs.
+  2. AMSI: Microsoft Defender scans the script.
+  3. A dry run (-WhatIf) in the restricted runner, shown to you as a preview.
+  4. Your approval in the pop-up.
+  5. The real run in the restricted runner: account "athena-hands", session 0, write
+     access only to the folders granted by hands-setup.ps1, no network (all enforced by
+     Windows, not by this file).
 """
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import datetime
+import hashlib
 import hmac
 import json
 import os
 import re
 import subprocess
-import tempfile
+import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -50,37 +46,87 @@ TOKEN_FILE = HOME / "hands.token"
 FOLDERS_FILE = HOME / "hands-folders.txt"
 OFF_FILE = HOME / "HANDS_OFF"
 LOG_FILE = HOME / "logs" / "hands.log"
+TEST_FILE = HOME / "hands-test.json"   # written only by the test suite on this PC
+RUNNER = Path(r"C:\ProgramData\AthenaHands")
 BIND = ("192.168.50.1", 8765)
+NUC_IP = "192.168.50.2"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 POWERSHELL = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]
 MAX_OUT = 6000
+CLOCK_SKEW = 60          # seconds a signed request stays valid
+POPUP_ARM_MS = 1500      # buttons stay disabled this long, so a stray Enter/click can't approve
 
 LOOK = {"system_info", "installed_apps", "processes", "startup_items", "updates", "list_apps", "list_folder"}
 EVERYDAY = {"open_app", "close_app", "media", "lock", "open_folder"}
 CHANGE = {"open_url", "kill_app", "sleep", "restart", "shutdown", "run_script", "install", "upgrade", "uninstall"}
 
 
-# ------------------------------------------------------------------ helpers
-def log(entry: dict) -> None:
-    entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), **entry}
+# ------------------------------------------------------------------ log (hash-chained)
+_log_lock = threading.Lock()
+_last_hash = ""
+
+
+def _entry_hash(prev: str, entry: dict) -> str:
+    body = json.dumps({k: v for k, v in entry.items() if k not in ("prev", "hash")},
+                      sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256((prev + body).encode("utf-8")).hexdigest()
+
+
+def _load_last_hash() -> None:
+    global _last_hash
     try:
-        LOG_FILE.parent.mkdir(exist_ok=True)
-        with LOG_FILE.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+        last = LOG_FILE.read_text(encoding="utf-8").strip().splitlines()[-1]
+        _last_hash = json.loads(last).get("hash", "")
+    except (OSError, IndexError, ValueError):
+        _last_hash = ""
 
 
+def log(entry: dict) -> None:
+    """Append to hands.log. Each line carries the hash of the one before, so edits or
+    deletions in the middle show up with `python athena_hands.py --verify-log`."""
+    global _last_hash
+    with _log_lock:
+        entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), **entry}
+        entry["prev"] = _last_hash
+        entry["hash"] = _entry_hash(_last_hash, entry)
+        try:
+            LOG_FILE.parent.mkdir(exist_ok=True)
+            with LOG_FILE.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            _last_hash = entry["hash"]
+        except OSError:
+            pass
+
+
+def verify_log() -> int:
+    prev, bad, n = "", 0, 0
+    for i, line in enumerate(LOG_FILE.read_text(encoding="utf-8").splitlines(), 1):
+        e = json.loads(line)
+        if "hash" not in e:
+            prev = ""   # entries from before chaining
+            continue
+        n += 1
+        if e.get("prev") != prev or _entry_hash(prev, e) != e["hash"]:
+            print(f"line {i}: chain broken")
+            bad += 1
+        prev = e["hash"]
+    print(f"{n} chained entries checked, {bad} problems")
+    return 1 if bad else 0
+
+
+# ------------------------------------------------------------------ helpers
 def clip(text: str, n: int = MAX_OUT) -> str:
     text = (text or "").strip()
     return text if len(text) <= n else text[:n] + f"\n… ({len(text) - n} more characters cut)"
 
 
-def ps(script: str, timeout: int = 90) -> str:
-    """Run PowerShell as the user; returns stdout (and stderr if it failed)."""
+def ps(script: str, timeout: int = 90, env: dict | None = None) -> str:
+    """Run a FIXED PowerShell script as you. Values from requests are passed only through
+    environment variables (ATHENA_*), never pasted into the code."""
     full = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + script
     r = subprocess.run(POWERSHELL + [full], capture_output=True, timeout=timeout,
-                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                       env={**os.environ, **(env or {})})
     out = r.stdout.decode("utf-8", errors="replace")
     if r.returncode != 0:
         out += "\n" + r.stderr.decode("utf-8", errors="replace")
@@ -90,8 +136,9 @@ def ps(script: str, timeout: int = 90) -> str:
 def allowed_folders() -> list[Path]:
     if not FOLDERS_FILE.exists():
         home = Path.home()
-        lines = ["# Folders Athena's scripts may change (one full path per line). Everything",
-                 "# else is off-limits to her scripts. Subfolders are included."]
+        lines = ["# Folders Athena's scripts may change (one full path per line); subfolders included.",
+                 "# After editing, run hands\\hands-setup.ps1 as administrator again: Windows",
+                 "# permissions are what actually limit her, and setup applies this list."]
         for name in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "AthenaWork"):
             lines.append(str(home / name))
         onedrive = os.environ.get("OneDrive")
@@ -115,12 +162,59 @@ def inside_allowed(path: str) -> bool:
     return any(p == f or f in p.parents for f in allowed_folders())
 
 
+# ------------------------------------------------------------------ request signing
+_nonces: dict[str, float] = {}
+_nonce_lock = threading.Lock()
+
+
+def verify_signature(headers, body: bytes) -> str | None:
+    """None if the request is correctly signed and fresh, else the reason it isn't."""
+    token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.exists() else ""
+    ts, nonce, sig = (headers.get("X-Athena-Time", ""), headers.get("X-Athena-Nonce", ""),
+                      headers.get("X-Athena-Sig", ""))
+    if not token:
+        return "no hands.token on the PC"
+    if not (ts.isdigit() and re.fullmatch(r"[0-9a-f]{32}", nonce) and re.fullmatch(r"[0-9a-f]{64}", sig)):
+        return "unsigned or malformed request"
+    if abs(time.time() - int(ts)) > CLOCK_SKEW:
+        return "stale request (clock difference over 60 s, or a replay)"
+    want = hmac.new(token.encode(), f"{ts}\n{nonce}\n".encode() + body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(want, sig):
+        return "bad signature"
+    with _nonce_lock:
+        now = time.time()
+        for n in [n for n, exp in _nonces.items() if exp < now]:
+            del _nonces[n]
+        if nonce in _nonces:
+            return "replayed request"
+        _nonces[nonce] = now + 2 * CLOCK_SKEW
+    return None
+
+
 # ------------------------------------------------------------------ approval pop-up
 _popup_lock = threading.Lock()
 
 
-def approve(title: str, sections: list[tuple[str, str]], warning: str = "", seconds: int = 60) -> bool:
-    """Athena's approval window on this PC. Returns True only if you click Allow."""
+def _test_decision(kind: str, payload: str) -> bool | None:
+    """Test suite only: a short-lived file ON THIS PC can pre-decide pop-ups (deny all, or
+    allow scripts whose exact SHA-256 it lists). It expires after 15 minutes."""
+    try:
+        t = json.loads(TEST_FILE.read_text(encoding="utf-8"))
+        if time.time() > float(t.get("expires", 0)) or time.time() - TEST_FILE.stat().st_mtime > 900:
+            return None
+    except (OSError, ValueError):
+        return None
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return kind == "run_script" and digest in set(t.get("allow_scripts", []))
+
+
+def approve(title: str, sections: list[tuple[str, str]], warning: str = "", seconds: int = 60,
+            kind: str = "", payload: str = "") -> bool:
+    """Athena's approval window on this PC. True only if you click Allow."""
+    decided = _test_decision(kind, payload)
+    if decided is not None:
+        log({"event": "popup_test_mode", "title": title, "allowed": decided})
+        return decided
     import tkinter as tk
     from tkinter import scrolledtext
 
@@ -130,7 +224,7 @@ def approve(title: str, sections: list[tuple[str, str]], warning: str = "", seco
         root.title("Athena wants to " + title)
         root.configure(bg="#140b26")
         root.attributes("-topmost", True)
-        root.geometry("720x560")
+        root.geometry("760x600")
         ico = HOME / "hud" / "athena.ico"
         if ico.exists():
             try:
@@ -139,17 +233,17 @@ def approve(title: str, sections: list[tuple[str, str]], warning: str = "", seco
                 pass
         fg, dim, accent = "#ece8f6", "#b8acd6", "#a78bfa"
         tk.Label(root, text="Athena wants to " + title, bg="#140b26", fg=fg,
-                 font=("Segoe UI Semibold", 15), anchor="w", wraplength=680, justify="left"
+                 font=("Segoe UI Semibold", 15), anchor="w", wraplength=720, justify="left"
                  ).pack(fill="x", padx=18, pady=(16, 6))
         if warning:
             tk.Label(root, text=warning, bg="#140b26", fg="#ff8a8a", font=("Segoe UI", 10, "bold"),
-                     anchor="w", wraplength=680, justify="left").pack(fill="x", padx=18)
+                     anchor="w", wraplength=720, justify="left").pack(fill="x", padx=18)
         for label, text in sections:
             tk.Label(root, text=label, bg="#140b26", fg=accent, font=("Segoe UI", 9, "bold"),
                      anchor="w").pack(fill="x", padx=18, pady=(10, 2))
             box = scrolledtext.ScrolledText(root, height=min(12, max(2, text.count("\n") + 2)),
-                                            bg="#1e1236", fg=fg, insertbackground=fg, relief="flat",
-                                            font=("Consolas", 10), wrap="word")
+                                            bg="#1e1236", fg=fg, relief="flat",
+                                            font=("Consolas", 10), wrap="word", takefocus=0)
             box.insert("1.0", text)
             box.configure(state="disabled")
             box.pack(fill="both", expand=True, padx=18)
@@ -162,10 +256,15 @@ def approve(title: str, sections: list[tuple[str, str]], warning: str = "", seco
             result["ok"] = ok
             root.destroy()
 
-        tk.Button(bar, text="Deny", width=12, command=lambda: done(False), bg="#2a1a4a", fg=fg,
-                  relief="flat", activebackground="#3b2766", activeforeground=fg).pack(side="right", padx=(8, 0))
-        tk.Button(bar, text="Allow", width=12, command=lambda: done(True), bg="#7c3aed", fg="white",
-                  relief="flat", activebackground="#8b5cf6", activeforeground="white").pack(side="right")
+        # Mouse only: no default button, no keyboard activation, and both buttons stay
+        # disabled for a moment so typing or clicking elsewhere can't approve by accident.
+        deny = tk.Button(bar, text="Deny", width=12, command=lambda: done(False), bg="#2a1a4a", fg=fg,
+                         relief="flat", state="disabled", takefocus=0, disabledforeground=dim)
+        allow = tk.Button(bar, text="Allow", width=12, command=lambda: done(True), bg="#7c3aed", fg="white",
+                          relief="flat", state="disabled", takefocus=0, disabledforeground="#c4b5fd")
+        deny.pack(side="right", padx=(8, 0))
+        allow.pack(side="right")
+        root.after(POPUP_ARM_MS, lambda: (allow.configure(state="normal"), deny.configure(state="normal")))
         root.protocol("WM_DELETE_WINDOW", lambda: done(False))
         deadline = time.time() + seconds
 
@@ -178,41 +277,182 @@ def approve(title: str, sections: list[tuple[str, str]], warning: str = "", seco
             root.after(500, tick)
 
         tick()
-        root.after(200, lambda: (root.lift(), root.focus_force()))
+        root.after(200, root.lift)
         root.mainloop()
         return result["ok"]
 
 
-# ------------------------------------------------------------------ safety checks
-DANGEROUS = [
-    (r"Set-MpPreference|Add-MpPreference|Remove-MpPreference|DisableRealtimeMonitoring", "changes Microsoft Defender"),
-    (r"netsh\s+advfirewall|Set-NetFirewall|New-NetFirewallRule|Remove-NetFirewall|Disable-NetFirewall", "changes the firewall"),
-    (r"\bbcdedit\b|\bvssadmin\b|\bwbadmin\b|\bdiskpart\b|Format-Volume|Clear-Disk|Initialize-Disk|\bcipher\s+/w", "touches disks, boot or backups"),
-    (r"Remove-ComputerRestorePoint|Disable-ComputerRestore", "removes restore points"),
-    (r"-EncodedCommand|\s-enc\s|FromBase64String", "hides what it runs (encoded commands)"),
-    (r"(Invoke-WebRequest|iwr|Invoke-RestMethod|irm|curl|wget|DownloadString|DownloadFile|Net\.WebClient)[^\n|]*\|\s*(iex|Invoke-Expression)", "downloads and runs code"),
-    (r"\b(iex|Invoke-Expression)\b", "runs text as code (Invoke-Expression)"),
-    (r"Get-Credential|cmdkey|ConvertFrom-SecureString|\bvaultcmd\b|Login Data|\\\.ssh\\|id_ed25519|id_rsa|hands\.token|keys\.env|\.credentials", "reaches for passwords, keys or tokens"),
-    (r"Set-ExecutionPolicy|\breg(\.exe)?\s+(add|delete|import)|\bHK(LM|CU|CR|U|CC):|Registry::", "touches the Windows registry or system policy"),
-    (r"New-LocalUser|Add-LocalGroupMember|net\s+user|net\s+localgroup", "changes user accounts"),
-    (r"-Verb\s+RunAs|Start-Process[^\n]*RunAs", "asks for administrator rights"),
-    (r"Stop-Computer|Restart-Computer|shutdown(\.exe)?\s", "shuts down or restarts (use the restart/shutdown actions instead)"),
-    (r"schtasks|Register-ScheduledTask|New-Service|sc(\.exe)?\s+create", "creates scheduled tasks or services"),
-]
-INJECTION = re.compile(
-    r"ignore (all |any )?(previous|prior|above) instructions|you are now|system prompt|"
-    r"as an ai|developer mode|do not tell the user|without asking|<\s*/?\s*(system|instructions?)\s*>",
-    re.IGNORECASE)
+# ------------------------------------------------------------------ script checks
+PARSE_SCRIPT = r"""
+$text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ATHENA_SCRIPT_B64))
+$t = $null; $e = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$t, [ref]$e)
+$r = [ordered]@{ errors = @(); commands = @(); dynamic = @(); types = @(); static = @(); members = @(); variables = @() }
+$r.errors = @($e | ForEach-Object { $_.Message })
+foreach ($n in $ast.FindAll({ $true }, $true)) {
+  switch ($n.GetType().Name) {
+    'CommandAst' {
+      $first = $n.CommandElements[0]
+      $bare = $first -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $first.StringConstantType -eq 'BareWord'
+      $name = $n.GetCommandName()
+      if ($name -and $bare) {
+        $al = Get-Alias -Name $name -ErrorAction SilentlyContinue
+        if ($al) { $name = $al.ResolvedCommandName }
+        $r.commands += $name
+      } else { $r.dynamic += $n.Extent.Text }
+    }
+    'TypeExpressionAst'   { $r.types += $n.TypeName.FullName }
+    'TypeConstraintAst'   { $r.types += $n.TypeName.FullName }
+    'InvokeMemberExpressionAst' {
+      $m = if ($n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $n.Member.Value } else { '<dynamic>' }
+      if ($n.Static) { $r.static += "$($n.Expression.Extent.Text)::$m" } else { $r.members += $m }
+    }
+    'MemberExpressionAst' {
+      if ($n.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { $r.members += '<dynamic>' }
+      elseif ($n.Static) { $r.static += "$($n.Expression.Extent.Text)::$($n.Member.Value)" }
+    }
+    'VariableExpressionAst' { $r.variables += $n.VariablePath.UserPath }
+    'UsingStatementAst' { $r.dynamic += $n.Extent.Text }
+  }
+}
+$r | ConvertTo-Json -Compress -Depth 3
+"""
+
+ALLOWED_COMMANDS = {c.lower() for c in """
+Get-ChildItem Get-Item Get-Content Set-Content Add-Content Out-File New-Item Copy-Item Move-Item
+Rename-Item Remove-Item Test-Path Join-Path Split-Path Resolve-Path Get-Location Set-Location
+Push-Location Pop-Location Select-Object Where-Object ForEach-Object Sort-Object Group-Object
+Measure-Object Select-String Compare-Object Format-Table Format-List Format-Wide Out-String Out-Null
+Write-Output Write-Host Write-Verbose Write-Warning Write-Error Write-Information Get-Date Start-Sleep
+Get-FileHash Compress-Archive Expand-Archive ConvertTo-Json ConvertFrom-Json ConvertTo-Csv
+ConvertFrom-Csv Import-Csv Export-Csv Get-Unique Get-Random Get-Member New-TimeSpan
+""".split()}
+ALLOWED_TYPES = {t.lower() for t in """
+math string char int int32 int64 long double decimal bool boolean byte float single uint32 uint64
+datetime datetimeoffset timespan array hashtable regex text.regularexpressions.regex io.path
+guid version pscustomobject ordered object psobject switch collections.arraylist
+collections.generic.list collections.hashtable text.stringbuilder io.fileinfo io.directoryinfo
+globalization.cultureinfo cmdletbinding parameter validateset validatenotnullorempty alias
+""".split()}
+DENIED_MEMBERS = {m.lower() for m in """
+GetType GetMethod GetMethods GetField GetFields GetProperty GetProperties GetMember GetMembers
+InvokeMember Invoke InvokeAsync DynamicInvoke CreateInstance CreateDelegate Load LoadFrom LoadFile
+LoadWithPartialName InvokeScript NewScriptBlock GetNewClosure Start <dynamic>
+""".split()}
+DENIED_VARIABLES = {"executioncontext", "host", "pscmdlet"}
 
 
-def dangerous_reason(script: str) -> str | None:
-    for pattern, why in DANGEROUS:
-        if re.search(pattern, script, re.IGNORECASE):
-            return why
+def _norm_type(name: str) -> str:
+    n = name.lower().strip()
+    n = re.sub(r"`\d+.*$", "", n)          # generic arity
+    n = re.sub(r"\[.*\]$", "", n)          # generic arguments / arrays
+    n = n.removesuffix("[]")
+    return n.removeprefix("system.").removeprefix("management.automation.")
+
+
+def parse_check(script: str) -> list[str]:
+    """Problems found by PowerShell's own parser (an empty list means it passes)."""
+    out = ps(PARSE_SCRIPT, timeout=60,
+             env={"ATHENA_SCRIPT_B64": base64.b64encode(script.encode("utf-8")).decode()})
+    try:
+        r = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return ["the parser check itself failed: " + clip(out, 300)]
+    as_list = lambda v: v if isinstance(v, list) else ([] if v is None else [v])
+    problems = [f"doesn't parse: {m}" for m in as_list(r["errors"])]
+    problems += [f"command not on the allow-list: {c}" for c in sorted({c for c in as_list(r["commands"])
+                                                                       if c.lower() not in ALLOWED_COMMANDS})]
+    problems += [f"dynamic or string-built command: {clip(d, 80)}" for d in as_list(r["dynamic"])]
+    problems += [f".NET type not allowed: [{t}]" for t in sorted({t for t in as_list(r["types"])
+                                                                if _norm_type(t) not in ALLOWED_TYPES})]
+    for s in as_list(r["static"]):
+        typ = s.split("::")[0].strip("[]")
+        if _norm_type(typ) not in ALLOWED_TYPES:
+            problems.append(f"static .NET call not allowed: {s}")
+    problems += [f"reflection or invocation member not allowed: .{m}()" for m in sorted({m for m in as_list(r["members"])
+                                                                                         if m.lower() in DENIED_MEMBERS})]
+    problems += [f"variable not allowed: ${v}" for v in sorted({v for v in as_list(r["variables"])
+                                                               if v.lower() in DENIED_VARIABLES})]
+    return problems
+
+
+def amsi_scan(text: str, name: str = "athena-script.ps1") -> tuple[bool | None, str]:
+    """(True, ...) clean, (False, why) flagged, (None, why) AMSI unavailable."""
+    try:
+        amsi = ctypes.WinDLL("amsi.dll")
+    except OSError:
+        return None, "AMSI isn't available on this PC"
+    vp, cw = ctypes.c_void_p, ctypes.c_wchar_p
+    amsi.AmsiInitialize.argtypes = [cw, ctypes.POINTER(vp)]
+    amsi.AmsiOpenSession.argtypes = [vp, ctypes.POINTER(vp)]
+    amsi.AmsiScanString.argtypes = [vp, cw, cw, vp, ctypes.POINTER(ctypes.c_int)]
+    amsi.AmsiCloseSession.argtypes = [vp, vp]
+    amsi.AmsiUninitialize.argtypes = [vp]
+    ctx, session, result = vp(), vp(), ctypes.c_int(0)
+    if amsi.AmsiInitialize("Athena", ctypes.byref(ctx)) != 0:
+        return None, "AMSI couldn't start"
+    try:
+        amsi.AmsiOpenSession(ctx, ctypes.byref(session))
+        if amsi.AmsiScanString(ctx, text, name, session, ctypes.byref(result)) != 0:
+            return None, "AMSI scan failed"
+        amsi.AmsiCloseSession(ctx, session)
+    finally:
+        amsi.AmsiUninitialize(ctx)
+    r = result.value
+    if r >= 32768:
+        return False, f"Microsoft Defender flagged it as malicious (AMSI result {r})"
+    if 16384 <= r <= 20479:
+        return False, f"blocked by administrator policy (AMSI result {r})"
+    return True, f"Microsoft Defender: clean (AMSI result {r})"
+
+
+def runner_ready() -> str | None:
+    if not (RUNNER / "queue").exists():
+        return "The restricted runner isn't set up. Run hands\\hands-setup.ps1 as administrator."
+    alive = RUNNER / "results" / "runner-alive.json"
+    if not alive.exists():
+        return "The restricted runner isn't running (Task Scheduler: 'Athena Hands Runner')."
     return None
 
 
+def run_restricted(script: str, dry_run: bool, timeout: int) -> dict:
+    """Run a script as athena-hands in session 0 via the runner's job folder."""
+    jid = uuid.uuid4().hex
+    queue, results = RUNNER / "queue", RUNNER / "results"
+    (queue / f"{jid}.ps1").write_text(script, encoding="utf-8-sig")
+    tmp = queue / f"{jid}.tmp"
+    tmp.write_text(json.dumps({"dry_run": dry_run, "timeout": timeout}), encoding="utf-8")
+    tmp.rename(queue / f"{jid}.job.json")
+    res = results / f"{jid}.json"
+    deadline = time.time() + timeout + 30
+    while time.time() < deadline:
+        if res.exists():
+            try:
+                data = json.loads(res.read_text(encoding="utf-8-sig"))
+                res.unlink(missing_ok=True)
+                return data
+            except (OSError, ValueError):
+                pass   # still being written
+        time.sleep(0.3)
+    for f in (queue / f"{jid}.ps1", queue / f"{jid}.job.json"):
+        f.unlink(missing_ok=True)
+    return {"exit_code": None, "timed_out": True, "stdout": "",
+            "stderr": "The restricted runner didn't answer. Is the 'Athena Hands Runner' task running?"}
+
+
+WHATIF_TARGET = re.compile(r'What if: Performing (?:the )?operation "[^"]*" on [Tt]arget "(.+?)"\.?\s*$', re.MULTILINE)
+PATHLIKE = re.compile(r'(?:[A-Za-z]:\\|\\\\)[^"\r\n]*')
+
+
+# ------------------------------------------------------------------ injection guard
+INJECTION = re.compile(
+    r"ignore (all |any )?(previous|prior|above) instructions|you are now|system prompt|"
+    r"developer mode|do not tell the user|without asking|<\s*/?\s*(system|instructions?)\s*>",
+    re.IGNORECASE)
+
+
 def injection_reason(user_words: str, reason: str) -> str | None:
+    # Note: the model writes user_words, so this is a speed bump, not a guarantee.
     if not user_words or len(user_words.strip()) < 3:
         return ("Every action must quote the user's own words that asked for it (user_words). "
                 "Ask the user directly if they want this.")
@@ -308,9 +548,10 @@ def list_folder(p: dict) -> str:
     path = str(p.get("path", ""))
     if not inside_allowed(path):
         return f"'{path}' is outside the folders Athena may look into (see hands-folders.txt)."
-    return ps(f"""Get-ChildItem -LiteralPath '{path.replace("'", "''")}' -Force -ErrorAction Stop |
-  Sort-Object LastWriteTime -Descending | Select-Object -First 200 | ForEach-Object {{
-  if ($_.PSIsContainer) {{ "[folder] $($_.Name)" }} else {{ "$($_.Name)  $([math]::Round($_.Length/1KB)) KB  $($_.LastWriteTime.ToString('yyyy-MM-dd'))" }} }}""")
+    return ps("""Get-ChildItem -LiteralPath $env:ATHENA_PATH -Force -ErrorAction Stop |
+  Sort-Object LastWriteTime -Descending | Select-Object -First 200 | ForEach-Object {
+  if ($_.PSIsContainer) { "[folder] $($_.Name)" } else { "$($_.Name)  $([math]::Round($_.Length/1KB)) KB  $($_.LastWriteTime.ToString('yyyy-MM-dd'))" } }""",
+              env={"ATHENA_PATH": path})
 
 
 # ------------------------------------------------------------------ everyday
@@ -339,10 +580,9 @@ def close_app(p: dict) -> str:
     name = _process_name(p.get("name", ""))
     if not re.fullmatch(r"[\w .\-]+", name):
         return "That isn't a valid program name."
-    out = ps(f"$p = Get-Process -Name '{name}' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0; "
-             f"if (-not $p) {{ 'No open window for {name}.' }} else {{ $p | ForEach-Object {{ [void]$_.CloseMainWindow() }}; "
-             f"'Asked {name} to close (it may ask the user to save first).' }}")
-    return out
+    return ps("$p = Get-Process -Name $env:ATHENA_NAME -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0; "
+              "if (-not $p) { \"No open window for $env:ATHENA_NAME.\" } else { $p | ForEach-Object { [void]$_.CloseMainWindow() }; "
+              "\"Asked $env:ATHENA_NAME to close (it may ask the user to save first).\" }", env={"ATHENA_NAME": name})
 
 
 MEDIA_KEYS = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2,
@@ -393,7 +633,8 @@ def kill_app(p: dict, ctx: dict) -> str:
         return f"{name} is part of Windows and won't be force-closed."
     if not approve(f"force-close {name}", [("Program", name + "  (unsaved work in it will be lost)"), *ctx["sections"]]):
         return "The user denied force-closing it."
-    return ps(f"Stop-Process -Name '{name}' -Force -ErrorAction Stop; 'Force-closed {name}.'")
+    return ps("Stop-Process -Name $env:ATHENA_NAME -Force -ErrorAction Stop; \"Force-closed $env:ATHENA_NAME.\"",
+              env={"ATHENA_NAME": name})
 
 
 def power(action: str, ctx: dict) -> str:
@@ -409,65 +650,50 @@ def power(action: str, ctx: dict) -> str:
     return f"Done: {words[action]}" + (" in 15 seconds." if action != "sleep" else ".")
 
 
-WHATIF_TARGET = re.compile(r'What if: Performing (?:the )?operation "[^"]*" on [Tt]arget "(.+?)"\.?\s*$', re.MULTILINE)
-PATHLIKE = re.compile(r'(?:[A-Za-z]:\\|\\\\)[^"\r\n]*')
-SCRIPT_PATH = re.compile(r"(?:[A-Za-z]:\\|\\\\[\w.$-]+\\)[^'\"\r\n|;,)}`]*")
-SYSTEM_VARS = re.compile(r"\$env:(windir|SystemRoot|SystemDrive|ProgramFiles|ProgramW6432|ProgramData|"
-                         r"CommonProgramFiles|ALLUSERSPROFILE|LOCALAPPDATA|APPDATA)\b|\$\{env:(windir|SystemRoot|ProgramFiles)",
-                         re.IGNORECASE)
-
-
-def outside_paths_in(script: str) -> list[str]:
-    """Absolute paths written in the script that aren't inside the allowed folders."""
-    bad = [p.strip() for p in SCRIPT_PATH.findall(script) if not inside_allowed(p.strip())]
-    bad += [m.group(0) for m in SYSTEM_VARS.finditer(script)]
-    return sorted(set(bad))
-
-
 def run_script(p: dict, ctx: dict) -> str:
     script = str(p.get("script", "")).strip()
     if not script:
         return "No script given."
-    if why := dangerous_reason(script):
-        return f"Refused: the script {why}. That's not allowed for Athena, even with approval."
-    if bad := outside_paths_in(script):
-        log({"event": "blocked", "action": "run_script", "why": "paths outside allowed folders", "paths": bad[:10]})
-        return ("Refused: the script names places outside the folders Athena may change:\n  "
-                + "\n  ".join(bad[:10]) + "\nAllowed folders are listed in hands-folders.txt on the PC.")
-
-    # 1. Dry run: every command in -WhatIf mode, restricted language, no other programs.
-    with tempfile.TemporaryDirectory(prefix="athena-") as tmp:
-        body = Path(tmp) / "script.ps1"
-        body.write_text(script, encoding="utf-8-sig")
-        # 2>&1: errors (e.g. "path not found") belong in the preview too.
-        dry = ps(f"""$env:PATH = ''; $WhatIfPreference = $true; $AthenaDryRun = $true
-$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'
-& {{ . '{body}' }} 2>&1 | Out-String -Width 200""", timeout=60)
-    targets = WHATIF_TARGET.findall(dry)
-    outside = [t for t in targets if "HKEY_" in t or t.startswith(("HKCU", "HKLM"))]  # no registry changes
-    for t in targets:
-        for path in PATHLIKE.findall(t) or [t]:
-            if (":\\" in path or path.startswith("\\\\")) and not inside_allowed(path.strip()):
+    if not_ready := runner_ready():
+        return not_ready
+    # 1. PowerShell's own parser + allow-list
+    if problems := parse_check(script):
+        log({"event": "blocked", "action": "run_script", "layer": "parser", "problems": problems[:12]})
+        return ("Refused by the script check (PowerShell's parser):\n  " + "\n  ".join(problems[:12]) +
+                "\nRewrite it with plain cmdlets (Get-ChildItem, Move-Item, New-Item...) and $UserHome for paths.")
+    # 2. Microsoft Defender via AMSI
+    ok, verdict = amsi_scan(script)
+    if ok is not True:
+        log({"event": "blocked", "action": "run_script", "layer": "amsi", "verdict": verdict})
+        return f"Refused: {verdict}."
+    # 3. Dry run in the restricted runner
+    dry = run_restricted(script, dry_run=True, timeout=60)
+    preview = clip((dry.get("stdout") or "") + (dry.get("stderr") or ""), 3000) or "(the preview printed nothing)"
+    outside = []
+    for t in WHATIF_TARGET.findall(preview):
+        if "HKEY_" in t or t.startswith(("HKCU", "HKLM")):
+            outside.append(t)
+        for path in PATHLIKE.findall(t):
+            if not inside_allowed(path.strip()):
                 outside.append(path.strip())
     if outside:
-        log({"event": "blocked", "action": "run_script", "why": "outside allowed folders", "paths": outside[:10]})
+        log({"event": "blocked", "action": "run_script", "layer": "preview", "paths": outside[:10]})
         return ("Refused: the preview shows it would change things outside the allowed folders:\n  "
-                + "\n  ".join(sorted(set(outside))[:10]) + "\nAllowed folders are listed in hands-folders.txt on the PC.")
-    preview = clip(dry, 3000) or "(the preview printed nothing)"
-    if not approve("run a script", [("Preview (dry run: nothing was changed)", preview),
-                                    ("Script", clip(script, 4000)), *ctx["sections"]],
-                   warning="Check the preview. The real run can do everything the script says."):
+                + "\n  ".join(sorted(set(outside))[:10]))
+    # 4. You decide
+    if not approve("run a script", [("Preview (dry run as the restricted account: nothing was changed)", preview),
+                                    ("Script", clip(script, 4000)),
+                                    ("Checks passed", "PowerShell parser allow-list; " + verdict), *ctx["sections"]],
+                   warning="Check the preview. It runs as the restricted 'athena-hands' account: only your "
+                           "allowed folders, no network, no access to your screen.",
+                   kind="run_script", payload=script):
         return "The user denied running the script. Preview was:\n" + preview
-
-    # 2. The real run, as the user (never administrator).
-    with tempfile.TemporaryDirectory(prefix="athena-") as tmp:
-        body = Path(tmp) / "script.ps1"
-        body.write_text(script, encoding="utf-8-sig")
-        try:
-            out = ps(f"$AthenaDryRun = $false; . '{body}'", timeout=600)
-        except subprocess.TimeoutExpired:
-            return "The script was still running after 10 minutes and was stopped."
-    return "Script finished. Output:\n" + clip(out)
+    # 5. The real run, Windows-limited
+    real = run_restricted(script, dry_run=False, timeout=600)
+    if real.get("timed_out"):
+        return "The script was stopped after 10 minutes (or the runner didn't answer)."
+    out = clip((real.get("stdout") or "") + (("\nErrors:\n" + real["stderr"]) if real.get("stderr") else ""))
+    return f"Script finished (as {real.get('ran_as', 'athena-hands')}, exit {real.get('exit_code')}). Output:\n{out}"
 
 
 def _winget_id_ok(pkg: str) -> bool:
@@ -476,6 +702,7 @@ def _winget_id_ok(pkg: str) -> bool:
 
 def _restore_point(description: str) -> tuple[bool, str]:
     """Make a restore point via Windows' own UAC prompt. Returns (ok, message)."""
+    import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="athena-rp-"))
     result, script = tmp / "result.txt", tmp / "restore-point.ps1"
     desc = re.sub(r"[^\w .:\-]", "", description)[:120]
@@ -486,19 +713,18 @@ def _restore_point(description: str) -> tuple[bool, str]:
         "  $r = if ($w) { 'SKIPPED ' + ($w -join ' ') } else { 'OK' }\n"
         "} catch { $r = 'FAIL ' + $_.Exception.Message }\n"
         f"Set-Content -LiteralPath '{result}' -Value $r -Encoding UTF8\n", encoding="utf-8-sig")
-    out = ps(f"try {{ Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ErrorAction Stop "
-             f"-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','\"{script}\"' }} "
-             f"catch {{ 'UAC-DENIED' }}", timeout=300)
-    if "UAC-DENIED" in out:
-        return False, "You declined Windows' administrator prompt, so no restore point was made."
+    out = ps("try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ErrorAction Stop "
+             "-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',('\"' + $env:ATHENA_FILE + '\"') } "
+             "catch { 'UAC-DENIED' }", timeout=300, env={"ATHENA_FILE": str(script)})
     text = result.read_text(encoding="utf-8-sig").strip() if result.exists() else ""
     for f in (result, script):
         f.unlink(missing_ok=True)
     tmp.rmdir()
+    if "UAC-DENIED" in out:
+        return False, "You declined Windows' administrator prompt, so no restore point was made."
     if text.startswith("OK"):
         return True, "Restore point made."
     if text.startswith("SKIPPED"):
-        # Windows allows one restore point per 24 h; the recent one still covers this change.
         return True, "Windows skipped a new restore point (one was made in the last 24 hours, which still covers this)."
     return False, ("Couldn't make a restore point: " + (text[5:] or "unknown error") +
                    " (System Protection may be off for C:. Turn it on in Settings > System > About > System protection.)")
@@ -508,20 +734,23 @@ def winget(action: str, p: dict, ctx: dict) -> str:
     pkg = str(p.get("id", "")).strip()
     if not _winget_id_ok(pkg):
         return "Give the exact winget package id (e.g. 'Mozilla.Firefox'); search with: winget search <name>."
-    info = ps(f"winget show --id '{pkg}' -e --disable-interactivity 2>&1 | Select-Object -First 14 | Out-String -Width 160", timeout=120)
+    info = ps("winget show --id $env:ATHENA_PKG -e --disable-interactivity 2>&1 | Select-Object -First 14 | Out-String -Width 160",
+              timeout=120, env={"ATHENA_PKG": pkg})
     if action != "uninstall" and ("No package found" in info or not info.strip()):
         return f"winget has no package with id '{pkg}'."
     verb = {"install": "install", "upgrade": "update", "uninstall": "uninstall"}[action]
-    note = ("Allowing also accepts the package's license agreement. A restore point is made first "
-            "(Windows will show its own administrator prompt for that).")
-    if not approve(f"{verb} {pkg}", [("Package", clip(info, 1500)), ("Note", note), *ctx["sections"]]):
+    note = ("This runs with YOUR full rights (installers can do anything you can). Allowing also accepts "
+            "the package's license agreement. A restore point is made first (Windows will ask).")
+    if not approve(f"{verb} {pkg}", [("Package", clip(info, 1500)), ("Note", note), *ctx["sections"]],
+                   warning="Only approve software you asked for, from a publisher you trust."):
         return f"The user denied the {verb}."
     ok, msg = _restore_point(f"Athena: before {verb} {pkg}")
     log({"event": "restore_point", "ok": ok, "msg": msg})
     if not ok:
         return msg + f" Nothing was {verb}ed."
     flags = "--accept-package-agreements --accept-source-agreements" if action != "uninstall" else ""
-    out = ps(f"winget {action} --id '{pkg}' -e --disable-interactivity {flags} 2>&1 | Out-String -Width 160", timeout=1200)
+    out = ps(f"winget {action} --id $env:ATHENA_PKG -e --disable-interactivity {flags} 2>&1 | Out-String -Width 160",
+             timeout=1200, env={"ATHENA_PKG": pkg})
     return msg + "\n" + clip(out, 3000)
 
 
@@ -556,7 +785,8 @@ def act(req: dict) -> str:
         return why
     if action in EVERYDAY:
         return EVERYDAY_FUNCS[action](params)
-    ctx = {"sections": [("Why (Athena)", reason or "(no reason given)"), ("Your words", user_words)]}
+    ctx = {"sections": [("Why (Athena)", reason or "(no reason given)"),
+                        ("Your words (as quoted by Athena; check they're really yours)", user_words)]}
     if action == "open_url":
         return open_url(params, ctx)
     if action == "kill_app":
@@ -581,14 +811,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.client_address[0] != "192.168.50.2" or self.path != "/act":
+        if self.client_address[0] != NUC_IP or self.path != "/act":
             return self._reply(403, {"error": "forbidden"})
-        token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.exists() else ""
-        if not token or not hmac.compare_digest(token, self.headers.get("X-Athena-Token", "")):
-            log({"event": "bad_token", "from": self.client_address[0]})
-            return self._reply(401, {"error": "bad token"})
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 200_000:
+            return self._reply(413, {"error": "too large"})
+        body = self.rfile.read(length)
+        if why := verify_signature(self.headers, body):
+            log({"event": "rejected", "why": why, "from": self.client_address[0]})
+            return self._reply(401, {"error": why})
         try:
-            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            req = json.loads(body or b"{}")
         except ValueError:
             return self._reply(400, {"error": "bad json"})
         started = time.time()
@@ -605,6 +838,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    if "--verify-log" in sys.argv:
+        sys.exit(verify_log())
+    _load_last_hash()
     allowed_folders()  # writes the default list on first run
     log({"event": "start"})
     while True:  # the cable may not be up yet at sign-in; keep trying

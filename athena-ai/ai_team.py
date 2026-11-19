@@ -329,10 +329,14 @@ def build_server():
           lock | open_folder {"path": ...}
         Changes (the user approves each one in a pop-up on the PC; they may say no):
           open_url {"url": "https://..."} | kill_app {"name": ...} | sleep | restart | shutdown
-          run_script {"script": "<PowerShell>"}: a dry run (-WhatIf) is previewed first; use
-            normal cmdlets (Move-Item, Rename-Item, New-Item, Remove-Item...) so the preview
-            shows each change; put anything else inside `if (-not $AthenaDryRun) { ... }`.
-            Only folders in the user's hands-folders.txt may be changed.
+          run_script {"script": "<PowerShell>"}: runs as a restricted account, so use
+            $UserHome (the user's home folder, e.g. "$UserHome\\Downloads") instead of
+            $HOME or ~. Only plain cmdlets are allowed (Get-ChildItem, Move-Item,
+            Rename-Item, New-Item, Remove-Item, Copy-Item, Get-Content, Set-Content,
+            Select-Object, Where-Object, ForEach-Object, Sort-Object, Compress-Archive...);
+            no other programs, Invoke-Expression, Add-Type or .NET reflection. A dry run
+            (-WhatIf) is previewed to the user first. Only the user's allowed folders
+            can be changed, and the script has no network access.
           install | upgrade | uninstall {"id": "<exact winget id, e.g. Mozilla.Firefox>"}
             (a Windows restore point is made first)
         Scripts that touch security, passwords, disks, accounts or admin rights are refused.
@@ -413,10 +417,19 @@ def pc_control_action(action: str, user_words: str, reason: str, params: dict) -
         return ("Couldn't reach Athena's hands on the gaming PC. It may be off (use gaming_pc to "
                 "wake it), the hands service isn't running there, or its firewall rule is missing "
                 "(run cable-setup.ps1 -Role PC as administrator).")
+    import hashlib
+    import hmac
+    import secrets
+
     body = json.dumps({"action": action, "params": params, "user_words": user_words,
                        "reason": reason}).encode()
+    # Signed, never sent: HMAC-SHA256 over timestamp + one-time number + body, so a
+    # request can't be altered, replayed, or forged without the token.
+    ts, nonce = str(int(time.time())), secrets.token_hex(16)
+    sig = hmac.new(token.encode(), f"{ts}\n{nonce}\n".encode() + body, hashlib.sha256).hexdigest()
     req = urllib.request.Request(HANDS_URL, data=body, method="POST", headers={
-        "Content-Type": "application/json", "X-Athena-Token": token})
+        "Content-Type": "application/json", "X-Athena-Time": ts, "X-Athena-Nonce": nonce,
+        "X-Athena-Sig": sig})
     try:
         with urllib.request.urlopen(req, timeout=1500) as r:  # approvals and installs take time
             return json.loads(r.read()).get("result", "(no result)")

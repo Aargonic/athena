@@ -55,7 +55,7 @@ if ($Role -eq "PC") {
     # --- Ollama: reachable from the NUC only.
     Get-NetFirewallRule -DisplayName "Athena - Ollama*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     New-NetFirewallRule -DisplayName "Athena - Ollama from NUC" -Direction Inbound -Action Allow `
-        -Protocol TCP -LocalPort 11434 -RemoteAddress $other -Profile Private | Out-Null
+        -Protocol TCP -LocalPort 11434 -RemoteAddress $other -InterfaceAlias $nic.Name -Profile Any | Out-Null
     # Block rules beat allow rules, so even if Windows later offers to "allow Ollama",
     # nothing except the NUC can reach it.
     # Windows rejects 0.0.0.0 in rule addresses, so the ranges start at .1. No IPv6 rule:
@@ -77,7 +77,7 @@ if ($Role -eq "PC") {
     # Athena's hands (athena_hands.py): only the NUC, only over the cable.
     Get-NetFirewallRule -DisplayName "Athena - Hands*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     New-NetFirewallRule -DisplayName "Athena - Hands from NUC" -Direction Inbound -Action Allow `
-        -Protocol TCP -LocalPort 8765 -RemoteAddress $other -Profile Private | Out-Null
+        -Protocol TCP -LocalPort 8765 -RemoteAddress $other -InterfaceAlias $nic.Name -Profile Any | Out-Null
     Write-Host "Firewall: only the NUC can reach Athena's hands (port 8765)" -ForegroundColor Green
 
     [Environment]::SetEnvironmentVariable("OLLAMA_HOST", "0.0.0.0:11434", "User")

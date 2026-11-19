@@ -14,6 +14,7 @@
 #   athena nuc        chat with the NUC's Athena over the cable (after the NUC is set up)
 #   athena export     copy your profile and memories into the Athena folder for the NUC
 #   athena hands      Athena's hands on this PC: status | on | off (kill switch) | log
+#   athena wish       add a line to your 7-day wish diary (athena wish "text", or a box asks)
 # Set ATHENA_CTX to change her short-term memory size (default 32768 tokens).
 
 param([string]$Command = "chat", [string]$Option = "")
@@ -148,6 +149,36 @@ switch ($Command.ToLower()) {
     "power"   {
         if (-not (Test-Path $routerCfg)) { Write-Host "Power mode is a NUC feature; this machine has no router.json."; return }
         & $py (Join-Path $home_ "athena_router.py") --status; return
+    }
+    "wish"    {
+        # Quick capture for the 7-day wish diary: one line now, the details at end of day.
+        #   athena wish "what's on today and will it rain"   (or no text: a small box asks)
+        $diary = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Athena Wish Diary.md"
+        if (-not (Test-Path $diary)) {
+            $template = Join-Path (Get-Content (Join-Path $home_ "source-folder.txt") -Raw).Trim() "diary\DIARY-TEMPLATE.md"
+            Copy-Item $template $diary
+        }
+        $text = $Option
+        if (-not $text) {
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            $text = [Microsoft.VisualBasic.Interaction]::InputBox(
+                "What do you wish you could ask or have done right now?`n(Just the wish. Add where/doing/worth at the end of the day.)",
+                "Athena wish diary")
+        }
+        $text = ($text -replace '\|', '/' -replace '\r?\n', ' ').Trim()
+        if (-not $text) { return }
+        # Read and write as UTF-8 explicitly: Windows PowerShell's default would garble the
+        # diary's dashes and quotes.
+        $raw = [IO.File]::ReadAllText($diary, [Text.Encoding]::UTF8)
+        if ($raw -notmatch '## Quick captures') {
+            $raw = $raw.TrimEnd() + "`n`n## Quick captures (fill in the blanks at the end of the day)`n`n" +
+                "| When | Where | Doing | Device in reach | I wished I could ask... | What would have helped | How | Urgency | Worth (1-5) |`n" +
+                "|---|---|---|---|---|---|---|---|---|`n"
+        }
+        $row = "| $((Get-Date).ToString('ddd dd MMM, HH:mm')) |  |  | PC | $text |  |  |  |  |"
+        [IO.File]::WriteAllText($diary, $raw.TrimEnd("`r", "`n") + "`n" + $row + "`n", (New-Object Text.UTF8Encoding $false))
+        Write-Host "Noted: $text" -ForegroundColor Cyan
+        return
     }
     "hands"   {
         # Athena's hands on this PC (athena_hands.py): on | off (kill switch) | log | status

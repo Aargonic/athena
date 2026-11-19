@@ -121,6 +121,12 @@ foreach ($path in (Join-Path ([Environment]::GetFolderPath("Desktop")) "Athena.l
     $lnk.Save()
 }
 Write-Host "Added Athena app shortcuts to your desktop and Start menu"
+$lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Athena Wish.lnk"))
+$lnk.TargetPath = Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"
+$lnk.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'athena.ps1')`" wish"
+$lnk.IconLocation = "$(Join-Path $hudDest 'athena.ico'),0"
+$lnk.Description = "Add a line to your Athena wish diary"
+$lnk.Save()
 
 # Athena's hands (athena_hands.py): a secret token shared with the NUC, and a Startup
 # shortcut so the service runs whenever you sign in. deploy-to-nuc.ps1 copies the token.

@@ -58,7 +58,7 @@ if (Get-LocalUser -Name $account -ErrorAction SilentlyContinue) {
     Set-LocalUser -Name $account -Password $pw -PasswordNeverExpires $true -UserMayChangePassword $false
 } else {
     New-LocalUser -Name $account -Password $pw -PasswordNeverExpires -UserMayNotChangePassword `
-        -Description "Athena's hands: runs approved scripts with limited rights" | Out-Null
+        -Description "Athena: runs approved scripts, limited rights" | Out-Null   # Windows max: 48 characters
 }
 foreach ($g in 'Administrators', 'Remote Desktop Users', 'Remote Management Users') {
     Remove-LocalGroupMember -Group $g -Member $account -ErrorAction SilentlyContinue

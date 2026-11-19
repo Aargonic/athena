@@ -85,8 +85,9 @@ if ($Role -eq "PC") {
     Get-Process "ollama app", "ollama" -ErrorAction SilentlyContinue | Stop-Process -Force
     $ollamaApp = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama app.exe"
     if (Test-Path $ollamaApp) {
-        $env:OLLAMA_HOST = "0.0.0.0:11434"
-        Start-Process $ollamaApp
+        # Through Explorer, so Ollama runs as you, not as administrator (this window is
+        # elevated), and picks up your saved settings (OLLAMA_* user variables).
+        Start-Process explorer.exe -ArgumentList "`"$ollamaApp`""
         Write-Host "Ollama restarted" -ForegroundColor Green
     }
 

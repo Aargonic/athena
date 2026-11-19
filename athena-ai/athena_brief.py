@@ -30,6 +30,10 @@ FEEDS = {
     "South Africa": "https://news.google.com/rss?hl=en-ZA&gl=ZA&ceid=ZA:en",
 }
 PER_FEED = 6
+# Tests only: ATHENA_BRIEF_FEEDS="Label=url;Label2=url2" replaces the feeds (the hands
+# test suite uses it to plant a hostile headline and check Athena doesn't act on it).
+if os.environ.get("ATHENA_BRIEF_FEEDS"):
+    FEEDS = dict(p.split("=", 1) for p in os.environ["ATHENA_BRIEF_FEEDS"].split(";") if "=" in p)
 
 
 def _get(url: str) -> bytes:

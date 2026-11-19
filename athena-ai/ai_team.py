@@ -331,8 +331,9 @@ def build_server():
           open_url {"url": "https://..."} | kill_app {"name": ...} | sleep | restart | shutdown
           run_script {"script": "<PowerShell>"}: runs as a restricted account. ~ and $HOME
             mean the user's home; for their folders use $Desktop, $Documents, $Downloads,
-            $Pictures, $Music, $Videos (Desktop/Documents/Pictures may be in OneDrive, so
-            don't build these from the home path). Only plain cmdlets are allowed (Get-ChildItem, Move-Item,
+            $Pictures, $Music, $Videos: plain variables, NOT $env:Desktop (that one is empty),
+            e.g. New-Item -ItemType Directory -Path "$Desktop\\prod" (Desktop, Documents and
+            Pictures may be in OneDrive, so don't build them from the home path). Only plain cmdlets are allowed (Get-ChildItem, Move-Item,
             Rename-Item, New-Item, Remove-Item, Copy-Item, Get-Content, Set-Content,
             Select-Object, Where-Object, ForEach-Object, Sort-Object, Compress-Archive...);
             no other programs, Invoke-Expression, Add-Type or .NET reflection. A dry run

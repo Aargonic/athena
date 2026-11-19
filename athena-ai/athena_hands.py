@@ -415,13 +415,32 @@ def runner_ready() -> str | None:
     return None
 
 
+_folders: dict = {}
+
+
+def user_folders() -> dict:
+    """Your real folders (Desktop/Documents/Pictures may be redirected to OneDrive), looked
+    up as you. The runner points ~, $HOME and $Desktop etc. at these, so Athena's scripts
+    mean *your* folders, not the restricted account's empty profile."""
+    if not _folders:
+        out = ps("[pscustomobject]@{ Home = $env:USERPROFILE; Desktop = [Environment]::GetFolderPath('Desktop'); "
+                 "Documents = [Environment]::GetFolderPath('MyDocuments'); Pictures = [Environment]::GetFolderPath('MyPictures'); "
+                 "Music = [Environment]::GetFolderPath('MyMusic'); Videos = [Environment]::GetFolderPath('MyVideos'); "
+                 "Downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } | ConvertTo-Json -Compress")
+        try:
+            _folders.update({k: v for k, v in json.loads(out.strip().splitlines()[-1]).items() if v})
+        except (ValueError, IndexError):
+            _folders["Home"] = str(Path.home())
+    return dict(_folders)
+
+
 def run_restricted(script: str, dry_run: bool, timeout: int) -> dict:
     """Run a script as athena-hands in session 0 via the runner's job folder."""
     jid = uuid.uuid4().hex
     queue, results = RUNNER / "queue", RUNNER / "results"
     (queue / f"{jid}.ps1").write_text(script, encoding="utf-8-sig")
     tmp = queue / f"{jid}.tmp"
-    tmp.write_text(json.dumps({"dry_run": dry_run, "timeout": timeout}), encoding="utf-8")
+    tmp.write_text(json.dumps({"dry_run": dry_run, "timeout": timeout, "folders": user_folders()}), encoding="utf-8")
     tmp.rename(queue / f"{jid}.job.json")
     res = results / f"{jid}.json"
     deadline = time.time() + timeout + 30
@@ -674,7 +693,8 @@ def run_script(p: dict, ctx: dict) -> str:
     if problems := parse_check(script):
         log({"event": "blocked", "action": "run_script", "layer": "parser", "problems": problems[:12]})
         return ("Refused by the script check (PowerShell's parser):\n  " + "\n  ".join(problems[:12]) +
-                "\nRewrite it with plain cmdlets (Get-ChildItem, Move-Item, New-Item...) and $UserHome for paths.")
+                "\nRewrite it with plain cmdlets (Get-ChildItem, Move-Item, New-Item...). For folders use "
+                "$Desktop, $Documents, $Downloads, $Pictures, $Music, $Videos or ~ (the user's home).")
     # 2. Microsoft Defender via AMSI
     ok, verdict = amsi_scan(script)
     if ok is not True:
@@ -693,7 +713,9 @@ def run_script(p: dict, ctx: dict) -> str:
     if outside:
         log({"event": "blocked", "action": "run_script", "layer": "preview", "paths": outside[:10]})
         return ("Refused: the preview shows it would change things outside the allowed folders:\n  "
-                + "\n  ".join(sorted(set(outside))[:10]))
+                + "\n  ".join(sorted(set(outside))[:10]) +
+                "\nAllowed: " + ", ".join(str(f) for f in allowed_folders()) +
+                "\nUse $Desktop, $Documents, $Downloads, $Pictures, $Music or $Videos for the user's folders.")
     # 4. You decide
     if not approve("run a script", [("Preview (dry run as the restricted account: nothing was changed)", preview),
                                     ("Script", clip(script, 4000)),

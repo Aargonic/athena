@@ -40,10 +40,23 @@ while ($true) {
             $scriptPath = Join-Path $queue "$id.ps1"
             $dry = [bool]$job.dry_run
             $timeout = [Math]::Min([Math]::Max([int]$job.timeout, 5), 900)
+            # Your folders, not this account's empty profile: ~, $HOME and $env:USERPROFILE
+            # point at your home, and $Desktop etc. at your real (maybe OneDrive) folders.
+            # Windows' permissions still decide what may actually be changed.
+            function Q([string]$s) { "'" + ($s -replace "'", "''") + "'" }
+            $f = $job.folders
+            $userHome = if ($f -and $f.Home) { $f.Home } else { $cfg.user_home }
             $prelude = @(
-                "`$UserHome = '$($cfg.user_home -replace "'", "''")'"
+                "`$UserHome = $(Q $userHome)"
+                "Set-Variable -Name HOME -Value $(Q $userHome) -Force -Scope Global"
+                "(Get-PSProvider FileSystem).Home = $(Q $userHome)"
+                "`$env:USERPROFILE = $(Q $userHome)"
                 "`$AthenaDryRun = `$$dry"
             )
+            foreach ($name in 'Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos') {
+                $path = if ($f -and $f.$name) { $f.$name } else { Join-Path $userHome $name }
+                $prelude += "`$$name = $(Q $path)"
+            }
             if ($dry) {
                 # Preview: every command in -WhatIf mode, no other programs. (Restricted
                 # language mode was dropped: it broke harmless previews such as

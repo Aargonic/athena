@@ -329,9 +329,10 @@ def build_server():
           lock | open_folder {"path": ...}
         Changes (the user approves each one in a pop-up on the PC; they may say no):
           open_url {"url": "https://..."} | kill_app {"name": ...} | sleep | restart | shutdown
-          run_script {"script": "<PowerShell>"}: runs as a restricted account, so use
-            $UserHome (the user's home folder, e.g. "$UserHome\\Downloads") instead of
-            $HOME or ~. Only plain cmdlets are allowed (Get-ChildItem, Move-Item,
+          run_script {"script": "<PowerShell>"}: runs as a restricted account. ~ and $HOME
+            mean the user's home; for their folders use $Desktop, $Documents, $Downloads,
+            $Pictures, $Music, $Videos (Desktop/Documents/Pictures may be in OneDrive, so
+            don't build these from the home path). Only plain cmdlets are allowed (Get-ChildItem, Move-Item,
             Rename-Item, New-Item, Remove-Item, Copy-Item, Get-Content, Set-Content,
             Select-Object, Where-Object, ForEach-Object, Sort-Object, Compress-Archive...);
             no other programs, Invoke-Expression, Add-Type or .NET reflection. A dry run

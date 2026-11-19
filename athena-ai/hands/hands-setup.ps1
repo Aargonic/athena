@@ -35,6 +35,30 @@ $foldersFile = Join-Path $oj 'hands-folders.txt'
 $stateFile = Join-Path $root 'granted-folders.txt'
 function Step($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
 
+# Windows user rights (Local Security Policy) for one SID: add or remove it from each right.
+function Set-UserRights([string]$sid, [string[]]$rights, [switch]$Remove) {
+    $cfg = Join-Path $env:TEMP 'athena-rights.inf'; $db = Join-Path $env:TEMP 'athena-rights.sdb'
+    secedit /export /cfg $cfg /areas USER_RIGHTS | Out-Null
+    $lines = [Collections.Generic.List[string]](Get-Content $cfg)
+    foreach ($right in $rights) {
+        $i = $lines.FindIndex([Predicate[string]]{ param($l) $l -match "^$right\s*=" })
+        if ($i -ge 0) {
+            $members = ($lines[$i] -split '=', 2)[1].Trim() -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne "*$sid" }
+            if (-not $Remove) { $members += "*$sid" }
+            if ($members) { $lines[$i] = "$right = " + ($members -join ',') } else { $lines.RemoveAt($i) }
+        } elseif (-not $Remove) {
+            $at = $lines.FindIndex([Predicate[string]]{ param($l) $l -eq '[Privilege Rights]' })
+            $lines.Insert($at + 1, "$right = *$sid")
+        }
+    }
+    Set-Content -Path $cfg -Value $lines -Encoding Unicode
+    secedit /configure /db $db /cfg $cfg /areas USER_RIGHTS /quiet | Out-Null
+    $ok = $LASTEXITCODE -eq 0
+    Remove-Item $cfg, $db, ($db -replace '\.sdb$', '.jfm') -ErrorAction SilentlyContinue
+    if (-not $ok) { throw "Couldn't update user rights with secedit." }
+}
+$deny = 'SeDenyInteractiveLogonRight', 'SeDenyRemoteInteractiveLogonRight', 'SeDenyNetworkLogonRight'
+
 if ($Remove) {
     Step "Removing Athena's restricted runner"
     Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
@@ -43,6 +67,8 @@ if ($Remove) {
     }
     & icacls.exe 'C:\Users\Public' /remove:d $account /C /Q | Out-Null
     Get-NetFirewallRule -DisplayName 'Athena - Hands runner*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    $old = Get-LocalUser -Name $account -ErrorAction SilentlyContinue
+    if ($old) { Set-UserRights $old.SID.Value (@('SeBatchLogonRight') + $deny) -Remove }
     Remove-LocalUser -Name $account -ErrorAction SilentlyContinue
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Removed. (Windows logging settings were left on; they only record.)" -ForegroundColor Green
@@ -67,7 +93,10 @@ $hide = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAcco
 New-Item -Path $hide -Force | Out-Null
 New-ItemProperty -Path $hide -Name $account -Value 0 -PropertyType DWord -Force | Out-Null
 $sid = (New-Object Security.Principal.NTAccount($account)).Translate([Security.Principal.SecurityIdentifier]).Value
-Write-Host "Account ready (standard user, hidden from sign-in, SID $sid)" -ForegroundColor Green
+# It may run only as a background task ("log on as a batch job"), never sign in at the
+# screen, over Remote Desktop or from the network.
+Set-UserRights $sid (@('SeBatchLogonRight') + $deny)
+Write-Host "Account ready (standard user, hidden from sign-in, background-task logon only, SID $sid)" -ForegroundColor Green
 
 Step "2/6  File permissions: only the allowed folders"
 if (-not (Test-Path $foldersFile)) { throw "$foldersFile not found. Start Athena's hands once (athena hands on) so it writes the default list." }
@@ -128,9 +157,12 @@ New-Item -Path $pc -Force | Out-Null
 New-ItemProperty -Path $pc -Name ProcessCreationIncludeCmdLine_Enabled -Value 1 -PropertyType DWord -Force | Out-Null
 Write-Host "PowerShell script-block logging (4104) and process creation logging (4688) are on" -ForegroundColor Green
 
-Start-Sleep -Seconds 4
+Start-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
 $alive = "$root\results\runner-alive.json"
+foreach ($i in 1..20) { if (Test-Path $alive) { break }; Start-Sleep -Seconds 1 }
 Write-Host ""
+$info = Get-ScheduledTaskInfo -TaskName $task -ErrorAction SilentlyContinue
+if ($info) { Write-Host ("Task last result: 0x{0:X8} (0x00000000 or 0x00041301 = running fine)" -f $info.LastTaskResult) }
 if (Test-Path $alive) {
     $a = Get-Content $alive -Raw | ConvertFrom-Json
     Write-Host "Runner is alive: running as $($a.user) in session $($a.session)." -ForegroundColor Green

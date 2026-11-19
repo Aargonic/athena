@@ -35,27 +35,39 @@ $foldersFile = Join-Path $oj 'hands-folders.txt'
 $stateFile = Join-Path $root 'granted-folders.txt'
 function Step($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
 
-# Windows user rights (Local Security Policy) for one SID: add or remove it from each right.
-function Set-UserRights([string]$sid, [string[]]$rights, [switch]$Remove) {
-    $cfg = Join-Path $env:TEMP 'athena-rights.inf'; $db = Join-Path $env:TEMP 'athena-rights.sdb'
-    secedit /export /cfg $cfg /areas USER_RIGHTS | Out-Null
-    $lines = [Collections.Generic.List[string]](Get-Content $cfg)
-    foreach ($right in $rights) {
-        $i = $lines.FindIndex([Predicate[string]]{ param($l) $l -match "^$right\s*=" })
-        if ($i -ge 0) {
-            $members = ($lines[$i] -split '=', 2)[1].Trim() -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne "*$sid" }
-            if (-not $Remove) { $members += "*$sid" }
-            if ($members) { $lines[$i] = "$right = " + ($members -join ',') } else { $lines.RemoveAt($i) }
-        } elseif (-not $Remove) {
-            $at = $lines.FindIndex([Predicate[string]]{ param($l) $l -eq '[Privilege Rights]' })
-            $lines.Insert($at + 1, "$right = *$sid")
-        }
+# Windows user rights (Local Security Policy) for one SID, through the LSA policy API
+# (LsaAddAccountRights / LsaRemoveAccountRights), the same API the Local Security
+# Policy console uses. Only the rights named are touched; nobody else's change.
+Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public static class AthenaLsa {
+    [StructLayout(LayoutKind.Sequential)] struct LSA_UNICODE_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)] struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public int Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+    [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref LSA_OBJECT_ATTRIBUTES attrs, int access, out IntPtr handle);
+    [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr handle, byte[] sid, LSA_UNICODE_STRING[] rights, int count);
+    [DllImport("advapi32.dll")] static extern uint LsaRemoveAccountRights(IntPtr handle, byte[] sid, bool all, LSA_UNICODE_STRING[] rights, int count);
+    [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr handle);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint status);
+    public static void Set(string sidText, string right, bool add) {
+        var attrs = new LSA_OBJECT_ATTRIBUTES(); attrs.Length = Marshal.SizeOf(typeof(LSA_OBJECT_ATTRIBUTES));
+        IntPtr h;
+        uint st = LsaOpenPolicy(IntPtr.Zero, ref attrs, 0x00000810 /* POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES */, out h);
+        if (st != 0) throw new Win32Exception(LsaNtStatusToWinError(st));
+        var sid = new SecurityIdentifier(sidText); var bytes = new byte[sid.BinaryLength]; sid.GetBinaryForm(bytes, 0);
+        var s = new LSA_UNICODE_STRING(); s.Buffer = Marshal.StringToHGlobalUni(right);
+        s.Length = (ushort)(right.Length * 2); s.MaximumLength = (ushort)(right.Length * 2 + 2);
+        try {
+            st = add ? LsaAddAccountRights(h, bytes, new[] { s }, 1) : LsaRemoveAccountRights(h, bytes, false, new[] { s }, 1);
+            if (st != 0 && !(st == 0xC0000034 && !add)) throw new Win32Exception(LsaNtStatusToWinError(st));
+        } finally { Marshal.FreeHGlobal(s.Buffer); LsaClose(h); }
     }
-    Set-Content -Path $cfg -Value $lines -Encoding Unicode
-    secedit /configure /db $db /cfg $cfg /areas USER_RIGHTS /quiet | Out-Null
-    $ok = $LASTEXITCODE -eq 0
-    Remove-Item $cfg, $db, ($db -replace '\.sdb$', '.jfm') -ErrorAction SilentlyContinue
-    if (-not $ok) { throw "Couldn't update user rights with secedit." }
+}
+"@
+function Set-UserRights([string]$sid, [string[]]$rights, [switch]$Remove) {
+    foreach ($right in $rights) { [AthenaLsa]::Set($sid, $right, -not $Remove) }
 }
 $deny = 'SeDenyInteractiveLogonRight', 'SeDenyRemoteInteractiveLogonRight', 'SeDenyNetworkLogonRight'
 

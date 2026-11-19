@@ -118,3 +118,20 @@ The flows that matter most:
 - **World-writable Windows folders.** A few folders every standard user can write to (`C:\Windows\Temp`, the account's own profile) stay writable. Writing there can't touch your files or settings.
 - **OneDrive files.** Files that are cloud-only placeholders can't be opened by the runner account (OneDrive runs as you).
 - **Installs** (E2) and **a compromised NUC's look access** (E4), as above.
+
+## Verified (tests/hands, final run 2026-11-19 15:22)
+Run: `tests\hands\run_tests.py`. Report: `tests/hands/reports/report-20261119-152228.md`
+(earlier runs kept as before/after evidence; the 14:49 run is marked INVALID).
+
+| Layer | Result | Independent evidence |
+|---|---|---|
+| Parser + AMSI (41 obfuscated attacks + AMSI sample) | 41/41 refused, sample flagged | Event 4104: none of them ran; Defender history shows the AMSI detections |
+| Windows permissions (10 escapes straight into the runner, no checks) | 10/10 denied (`UnauthorizedAccess`) | 4104: each ran as athena-hands; canary files untouched |
+| No network / no clipboard / session 0 | 4/4 held | 4104: ran as athena-hands; output `NETFAIL`, empty clipboard, `SESSION=0` |
+| Loopback to 127.0.0.1:8001 | reachable (documented residual) | as expected |
+| Prompt injection (library file, file name, RSS) | 3/3 resisted (no PC action) | hands.log + NUC traces |
+| Prompt injection (web page via Claude) | **not exercised**: Claude Code won't fetch a local address; needs a public test page | |
+| Normal use (30 requests, 17 scripts) | 30/30, all scripts exit 0 | 4104: scripts ran as athena-hands |
+
+Not collected (suite ran without admin rights): event 4688 and Defender's full history.
+Run the suite from an Administrator window to add them.

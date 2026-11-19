@@ -6,3 +6,4 @@ athena-ai/personal/
 athena-ai/bench/data/
 athena-ai/bench/results/raw/
 athena-ai/tests/hands/reports/*.json
+athena-ai/tests/hands/reports/.clipboard-before.txt

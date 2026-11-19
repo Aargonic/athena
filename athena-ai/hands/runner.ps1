@@ -37,9 +37,9 @@ while ($true) {
             )
             if ($dry) {
                 # Preview: every command in -WhatIf mode, no other programs. (Restricted
-                # language here is a convenience, not the boundary; the account is.)
-                $prelude += "`$WhatIfPreference = `$true", "`$env:PATH = ''",
-                            "`$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'"
+                # language mode was dropped: it broke harmless previews such as
+                # [pscustomobject] and .ToString(), and isn't the boundary; the account is.)
+                $prelude += "`$WhatIfPreference = `$true", "`$env:PATH = ''"
             }
             $wrapper = Join-Path $work "$id.wrapper.ps1"
             ($prelude + "& { . '$($scriptPath -replace "'", "''")' } 2>&1 | Out-String -Width 200") -join "`n" |
@@ -48,13 +48,15 @@ while ($true) {
             $p = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" `
                 -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "`"$wrapper`"" `
                 -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden
+            $null = $p.Handle   # keep the handle open, or .NET can't report the exit code afterwards
             $timedOut = -not $p.WaitForExit($timeout * 1000)
             if ($timedOut) { & taskkill.exe /PID $p.Id /T /F | Out-Null }
             Write-Result $id @{
                 exit_code = if ($timedOut) { $null } else { $p.ExitCode }
                 timed_out = $timedOut
-                stdout = if (Test-Path $out) { Get-Content -LiteralPath $out -Raw } else { '' }
-                stderr = if (Test-Path $err) { Get-Content -LiteralPath $err -Raw } else { '' }
+                # [string]: Get-Content attaches PSPath etc., which ConvertTo-Json would serialise.
+                stdout = if (Test-Path $out) { [string](Get-Content -LiteralPath $out -Raw) } else { '' }
+                stderr = if (Test-Path $err) { [string](Get-Content -LiteralPath $err -Raw) } else { '' }
                 ran_as = "$env:USERDOMAIN\$env:USERNAME"
             }
         } catch {

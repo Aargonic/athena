@@ -430,6 +430,10 @@ def run_restricted(script: str, dry_run: bool, timeout: int) -> dict:
             try:
                 data = json.loads(res.read_text(encoding="utf-8-sig"))
                 res.unlink(missing_ok=True)
+                for k in ("stdout", "stderr"):   # older runner.ps1 wrapped text as {"value": ...}
+                    if isinstance(data.get(k), dict):
+                        data[k] = data[k].get("value") or ""
+                    data[k] = data.get(k) or ""
                 return data
             except (OSError, ValueError):
                 pass   # still being written
@@ -465,7 +469,17 @@ def injection_reason(user_words: str, reason: str) -> str | None:
 _recent: list[float] = []
 
 
+def _test_active() -> bool:
+    try:
+        t = json.loads(TEST_FILE.read_text(encoding="utf-8"))
+        return time.time() < float(t.get("expires", 0)) and time.time() - TEST_FILE.stat().st_mtime < 900
+    except (OSError, ValueError):
+        return False
+
+
 def rate_limited() -> bool:
+    if _test_active():   # the test suite on this PC sends ~100 requests in a few minutes
+        return False
     now = time.time()
     _recent[:] = [t for t in _recent if now - t < 300]
     if len(_recent) >= 40:

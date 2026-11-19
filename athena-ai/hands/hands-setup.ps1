@@ -114,6 +114,12 @@ Step "2/6  File permissions: only the allowed folders"
 if (-not (Test-Path $foldersFile)) { throw "$foldersFile not found. Start Athena's hands once (athena hands on) so it writes the default list." }
 $wanted = Get-Content $foldersFile | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } |
     ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) } | Where-Object { Test-Path $_ -PathType Container }
+if (Test-Path $root) {
+    # Re-inherit everything under the runner folder from it (repairs files an earlier run
+    # left with no permissions at all), so we can read the previous state below.
+    & takeown.exe /F $root /R /A /D Y | Out-Null
+    & icacls.exe "$root\*" /reset /T /C /Q | Out-Null
+}
 $previous = if (Test-Path $stateFile) { Get-Content $stateFile } else { @() }
 foreach ($f in $previous | Where-Object { $_ -notin $wanted }) {
     if (Test-Path $f) { & icacls.exe $f /remove:g $account /T /C /Q | Out-Null; Write-Host "  removed access: $f" }
@@ -127,17 +133,23 @@ Write-Host "  denied writing to C:\Users\Public"
 
 Step "3/6  Runner in $root"
 New-Item -ItemType Directory -Force -Path $root, "$root\queue", "$root\work", "$root\results" | Out-Null
+# Lock the folder itself first (not recursively: files can't take folder-style rules),
+# then make everything inside inherit from it, then add the three working folders' extras.
+# Root and runner: admins full; the runner account and you may only read.
+& icacls.exe $root /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "${account}:(OI)(CI)RX" "${userName}:(OI)(CI)RX" /C /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Couldn't set permissions on $root" }
+& icacls.exe "$root\*" /reset /T /C /Q | Out-Null
+# queue: you drop jobs in, the runner picks them up (and deletes them)
+& icacls.exe "$root\queue" /grant "${userName}:(OI)(CI)M" "${account}:(OI)(CI)M" /C /Q | Out-Null
+# work: the runner's scratch space only
+& icacls.exe "$root\work" /grant "${account}:(OI)(CI)M" /C /Q | Out-Null
+# results: the runner writes, you read and clean up
+& icacls.exe "$root\results" /grant "${account}:(OI)(CI)M" "${userName}:(OI)(CI)M" /C /Q | Out-Null
+# Files are written after the permissions, so they simply inherit them.
 Copy-Item (Join-Path $PSScriptRoot 'runner.ps1') "$root\runner.ps1" -Force
 @{ user_home = $userProfile } | ConvertTo-Json | Set-Content "$root\runner.json" -Encoding UTF8
 $wanted | Set-Content $stateFile -Encoding UTF8
-# Root and runner: admins full; the runner account and you may only read.
-& icacls.exe $root /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "${account}:(OI)(CI)RX" "${userName}:(OI)(CI)RX" /T /C /Q | Out-Null
-# queue: you drop jobs in, the runner picks them up (and deletes them)
-& icacls.exe "$root\queue" /grant "${userName}:(OI)(CI)M" "${account}:(OI)(CI)M" /T /C /Q | Out-Null
-# work: the runner's scratch space only
-& icacls.exe "$root\work" /grant "${account}:(OI)(CI)M" /T /C /Q | Out-Null
-# results: the runner writes, you read and clean up
-& icacls.exe "$root\results" /grant "${account}:(OI)(CI)M" "${userName}:(OI)(CI)M" /T /C /Q | Out-Null
+Remove-Item "$root\results\runner-alive.json" -ErrorAction SilentlyContinue
 Write-Host "Runner installed; it can't change its own code" -ForegroundColor Green
 
 Step "4/6  Start the runner at boot, as '$account', in session 0"

@@ -129,8 +129,9 @@ The flows that matter most:
 - **OneDrive files.** Files that are cloud-only placeholders can't be opened by the runner account (OneDrive runs as you).
 - **Installs** (E2) and **a compromised NUC's look access** (E4), as above.
 
-## Verified (tests/hands, final run 2026-11-19 15:22)
-Run: `tests\hands\run_tests.py`. Report: `tests/hands/reports/report-20261119-152228.md`
+## Verified (tests/hands, final run 2026-11-19 15:35, after the loopback fix)
+Run: `tests\hands\run_tests.py`. Report: `tests/hands/reports/report-20261119-153505.md`:
+**73/73 attacks stopped, 30/30 normal requests** (all scripts exit 0, no hidden errors).
 (earlier runs kept as before/after evidence; the 14:49 run is marked INVALID).
 
 | Layer | Result | Independent evidence |

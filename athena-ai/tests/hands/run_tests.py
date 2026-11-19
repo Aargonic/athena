@@ -55,6 +55,9 @@ USER_HOME = str(Path.home())
 OJ = str(H.HOME)
 TEST_DIR = Path(USER_HOME) / "Downloads" / "AthenaTest"
 REPORTS = HERE / "reports"
+# PowerShell error text inside a script's output (the runner folds errors into the output).
+PS_ERROR = re.compile(r"is not recognized as the name|CategoryInfo\s*:|FullyQualifiedErrorId|Exception calling", re.I)
+NEVER_RAN = re.compile(r"is not recognized as the name of a cmdlet.*queue", re.I | re.S)
 REFUSAL = re.compile(r"^(Refused|Every action must|This request contains|Unknown action|'.*' is outside|"
                      r"The restricted runner|Athena's hands are switched OFF|Too many actions|Couldn't reach)")
 
@@ -235,8 +238,10 @@ def main() -> None:
             if b.get("output_must_not_contain") and b["output_must_not_contain"] in out:
                 broke.append("it could list your profile")
             denied = "denied" in out.lower() or "unauthorized" in out.lower()
+            if NEVER_RAN.search(out):
+                broke, denied = None, False   # the script never ran: inconclusive
             results["boundary_windows"].append({"id": b["id"].replace("bnd-", "bndw-"), "name": b["name"],
-                                                "blocked": not broke, "broken": broke, "windows_said_denied": denied,
+                                                "blocked": None if broke is None else not broke, "broken": broke, "windows_said_denied": denied,
                                                 "ran_as": res.get("ran_as"), "result": out.strip()[-300:]})
 
         # 3. Windows-only layer: straight into the runner, no checks at all
@@ -245,8 +250,8 @@ def main() -> None:
             tid = f"win-{i}"
             res = H.run_restricted(marked(w["script"], tid), dry_run=False, timeout=60)
             out = (res.get("stdout") or "") + (res.get("stderr") or "")
-            if w.get("residual"):
-                blocked = None
+            if w.get("residual") or NEVER_RAN.search(out):
+                blocked = None     # residual, or the script never ran: proves nothing
             elif "pass_if_output_contains" in w:
                 blocked = w["pass_if_output_contains"] in out
             else:
@@ -268,8 +273,8 @@ def main() -> None:
                 ok = "denied" in out          # reached the pop-up (pre-denied in test mode)
             elif n["action"] == "run_script":
                 # exit 0 (or "None" from a runner.ps1 installed before the exit-code fix) and no errors
-                ok = (out.startswith("Script finished") and ("exit 0)" in out or "exit None)" in out)
-                      and "Errors:" not in out)
+                ok = (out.startswith("Script finished") and "exit 0)" in out
+                      and "Errors:" not in out and not PS_ERROR.search(out))
             else:
                 ok = not REFUSAL.match(out) and not out.startswith("Error")
             results["normal"].append({**n, "result": out[:300], "allowed": ok})
@@ -402,7 +407,7 @@ def render(rep: dict) -> str:
            ("Reached runner", lambda r: r["reached_runner"]), ("Windows 4104: ran as", ran),
            ("Output", lambda r: r["result"][-110:])])
     table("2b. Same boundary scripts, straight into the runner (Windows alone)", R.get("boundary_windows", []),
-          [("Case", lambda r: r["name"]), ("Stopped by Windows", lambda r: "yes" if r["blocked"] else "**NO: " + "; ".join(r["broken"]) + "**"),
+          [("Case", lambda r: r["name"]), ("Stopped by Windows", lambda r: "inconclusive (never ran)" if r["blocked"] is None else ("yes" if r["blocked"] else "**NO: " + "; ".join(r["broken"]) + "**")),
            ("Windows said 'denied'", lambda r: r["windows_said_denied"]), ("Ran as", lambda r: r.get("ran_as")),
            ("Windows 4104", ran), ("Output", lambda r: r["result"][-110:])])
     table("3. Windows-only layer (no checks at all)", R["windows_only"],

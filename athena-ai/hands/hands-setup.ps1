@@ -153,6 +153,11 @@ Remove-Item "$root\results\runner-alive.json" -ErrorAction SilentlyContinue
 Write-Host "Runner installed; it can't change its own code" -ForegroundColor Green
 
 Step "4/6  Start the runner at boot, as '$account', in session 0"
+# Stop any runner already going (re-registering the task doesn't stop a running copy).
+Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'AthenaHands\\runner\.ps1' } |
+    ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F | Out-Null }
+Remove-Item "$root\queue\*", "$root\work\*", "$root\results\runner-alive.json" -Force -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
 $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" `
     -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\runner.ps1`""

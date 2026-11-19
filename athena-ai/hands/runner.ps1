@@ -20,14 +20,23 @@ function Write-Result($id, $data) {
     Move-Item -LiteralPath $tmp -Destination (Join-Path $results "$id.json") -Force
 }
 
-Write-Result 'runner-alive' @{ started = (Get-Date).ToString('o'); user = "$env:USERDOMAIN\$env:USERNAME"; session = (Get-Process -Id $PID).SessionId }
+# One runner at a time, system-wide: a second copy (e.g. a leftover after setup re-runs)
+# exits instead of racing the first for the same jobs.
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, 'Global\AthenaHandsRunner', [ref]$created)
+if (-not $created) { exit 0 }
+
+Write-Result 'runner-alive' @{ started = (Get-Date).ToString('o'); user = "$env:USERDOMAIN\$env:USERNAME"; session = (Get-Process -Id $PID).SessionId; pid = $PID }
 
 while ($true) {
     foreach ($jobFile in Get-ChildItem -LiteralPath $queue -Filter '*.job.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime) {
         $id = $jobFile.Name -replace '\.job\.json$', ''
         if ($id -notmatch '^[A-Za-z0-9-]{8,64}$') { Remove-Item -LiteralPath $jobFile.FullName -Force; continue }
+        # Claim the job atomically (a rename): if anything else got there first, skip it.
+        $claimed = Join-Path $queue "$id.claimed"
+        try { Move-Item -LiteralPath $jobFile.FullName -Destination $claimed -ErrorAction Stop } catch { continue }
         try {
-            $job = Get-Content -LiteralPath $jobFile.FullName -Raw | ConvertFrom-Json
+            $job = Get-Content -LiteralPath $claimed -Raw | ConvertFrom-Json
             $scriptPath = Join-Path $queue "$id.ps1"
             $dry = [bool]$job.dry_run
             $timeout = [Math]::Min([Math]::Max([int]$job.timeout, 5), 900)
@@ -62,7 +71,7 @@ while ($true) {
         } catch {
             Write-Result $id @{ exit_code = $null; timed_out = $false; stdout = ''; stderr = "runner error: $($_.Exception.Message)"; ran_as = "$env:USERDOMAIN\$env:USERNAME" }
         } finally {
-            Remove-Item -LiteralPath $jobFile.FullName, (Join-Path $queue "$id.ps1") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $claimed, (Join-Path $queue "$id.ps1") -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath (Join-Path $work "$id.*") -Force -ErrorAction SilentlyContinue
         }
     }

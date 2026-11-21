@@ -149,6 +149,7 @@ def main() -> None:
     # 6. Not OpenJarvis's prompt shape: left alone
     d = {"messages": [{"role": "system", "content": "plain"}, {"role": "user", "content": "q"}]}
     check("prompt without a clock left alone", not r.cache_friendly(d) and d["messages"][1]["content"] == "q")
+    r.PRIME_FILE.unlink(missing_ok=True)  # warm-ups saved during the tests
     print("ALL PASS" if not fails else f"{fails} FAILED")
     sys.exit(1 if fails else 0)
 

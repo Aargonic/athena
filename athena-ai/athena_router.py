@@ -19,11 +19,15 @@ Run:  python athena_router.py            (normally started by `athena standby`)
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
+import os
+import re
 import sys
 import threading
 import time
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -126,6 +130,136 @@ def _loaded_local_model() -> str | None:
         return None
 
 
+CLOCK_SENTENCE = re.compile(r" ?Their current local time is ([^.]+)\.")
+STAMP_KEEP_S = 30 * 60
+_stamps: "OrderedDict[tuple[int, str], tuple[str, float]]" = OrderedDict()
+_stamps_lock = threading.Lock()
+
+
+def _stamp_for(index: int, content: str, now_text: str) -> str:
+    """The time stamp a user message was first sent with, so the same message looks the same
+    in every later request of its chat (the prompt cache only reuses an exact prefix)."""
+    key = (index, content)
+    with _stamps_lock:
+        hit = _stamps.get(key)
+        if hit and time.time() - hit[1] < STAMP_KEEP_S:
+            return hit[0]
+        _stamps[key] = (now_text, time.time())
+        _stamps.move_to_end(key)
+        while len(_stamps) > 500:
+            _stamps.popitem(last=False)
+        return now_text
+
+
+def cache_friendly(data: dict) -> bool:
+    """Keep the start of every prompt identical between requests, so Ollama's prompt cache
+    holds. Returns True if it changed anything.
+
+    OpenJarvis ends the system prompt with "## Current Time ... Their current local time is
+    Friday 2026-11-20 08:05 ...". Ollama puts the tool list after the system prompt, and a
+    hybrid model like qwen3.5 can only resume from a few saved points, so that one changing
+    minute made the NUC re-read 1,000-3,600 tokens on every request (64-225 s;
+    bench/results/SPEED.md). Here the minute moves to a short stamp at the front of each user
+    message (the time zone and instructions stay in the system prompt), and each message keeps
+    the stamp it was first sent with.
+    """
+    msgs = data.get("messages")
+    if not isinstance(msgs, list) or not msgs or msgs[0].get("role") != "system":
+        return False
+    system = msgs[0].get("content") or ""
+    m = CLOCK_SENTENCE.search(system)
+    if not m or "## Current Time" not in system[:m.start()]:
+        return False
+    now_text = m.group(1).strip()
+    msgs[0]["content"] = (system[:m.start()] + " Each of their messages starts with their local time"
+                          " when they sent it, in brackets." + system[m.end():])
+    for i, msg in enumerate(msgs):
+        if msg.get("role") == "user" and isinstance(msg.get("content"), str):
+            msg["content"] = f"[{_stamp_for(i, msg['content'], now_text)}] {msg['content']}"
+    return True
+
+
+# The NUC's own settings for its brain (bench/results/SPEED.md):
+#  - threads: Ollama uses only the 2 performance cores of the i3-1220P by default; 10 of its
+#    12 threads read prompts 37% faster and leave 2 for everything else.
+#  - batch 128: the prompt cache can only resume from the end of the previous prompt or one
+#    batch before it. 128 puts that point just before the newest message (re-read ~6 s),
+#    where Ollama's 1024 put it ~1,000 tokens back (~64 s). Prompt speed is the same.
+LOCAL_OPTIONS = CFG.get("local_options") or {"num_thread": max(2, (os.cpu_count() or 4) - 2), "num_batch": 128}
+PRIME_FILE = CONFIG_FILE.with_name("router-prime.json")  # her prompt; private, kept on the NUC only
+
+
+def local_body(data: dict) -> dict:
+    """The request as the NUC's own Ollama should get it (its own settings added)."""
+    data = json.loads(json.dumps(data))
+    data["options"] = {**(data.get("options") or {}), **LOCAL_OPTIONS}
+    return data
+
+
+class LocalPrimer:
+    """Keeps the NUC's prompt cache warm while the PC answers, so that if the PC goes away
+    the NUC resumes in seconds instead of re-reading the whole ~3,600-token prompt (~160 s).
+
+    For every new system prompt + tool list it sees, it sends the NUC one throwaway request
+    with that prefix (one output token), in the background, at most one at a time. The last
+    one is saved (owner-only file) and replayed when the router starts, e.g. after a reboot.
+    """
+
+    def __init__(self) -> None:
+        self._done: str | None = None
+        self._busy = threading.Lock()
+
+    @staticmethod
+    def _key(data: dict) -> str:
+        msgs = data.get("messages") or [{}]
+        return hashlib.sha256(json.dumps([data.get("model"), msgs[0].get("content"), data.get("tools"),
+                                          (data.get("options") or {}).get("num_ctx")]).encode()).hexdigest()
+
+    def prime(self, data: dict) -> None:
+        msgs = data.get("messages") or []
+        if not msgs or msgs[0].get("role") != "system" or self._key(data) == self._done:
+            return
+        body = local_body({k: v for k, v in data.items() if k not in ("messages", "format")})
+        body.update(stream=False, keep_alive=-1, think=False,
+                    messages=[msgs[0], {"role": "user", "content": "[warm-up] ."}])
+        body["options"]["num_predict"] = 1
+        threading.Thread(target=self._send, args=(body,), daemon=True).start()
+
+    def _send(self, body: dict) -> None:
+        if not self._busy.acquire(blocking=False):
+            return  # one at a time; the next request will try again
+        try:
+            key = self._key(body)
+            if key == self._done:
+                return
+            c = _conn(CFG["local"], timeout=900)
+            c.request("POST", "/api/chat", body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            ok = c.getresponse().status == 200
+            c.close()
+            if ok:
+                self._done = key
+                try:
+                    PRIME_FILE.write_text(json.dumps(body), encoding="utf-8")
+                    PRIME_FILE.chmod(0o600)
+                except OSError:
+                    pass
+                print("[router] NUC brain warmed with the current prompt", flush=True)
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            self._busy.release()
+
+    def replay_saved(self) -> None:
+        try:
+            body = json.loads(PRIME_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        threading.Thread(target=self._send, args=(body,), daemon=True).start()
+
+
+PRIMER = LocalPrimer()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -140,17 +274,30 @@ class Handler(BaseHTTPRequestHandler):
         # Only chats go to the PC. Model lists and housekeeping stay on the NUC, so
         # Athena always sees her own model as installed.
         is_chat = self.path.startswith(("/api/chat", "/api/generate"))
+        data = None
+        if is_chat:
+            try:
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    data = None
+            except ValueError:
+                pass
+        if data is not None and self.path.startswith("/api/chat") and CFG.get("cache_friendly", True):
+            try:
+                if cache_friendly(data):
+                    body = json.dumps(data).encode()
+            except (AttributeError, TypeError):
+                pass
+        local = json.dumps(local_body(data)).encode() if data is not None else body
         attempts = []
         if is_chat and WATCH.pc_up():
             pc_body = body
-            try:
-                data = json.loads(body)
-                data["model"] = CFG["pc_model"]
-                pc_body = json.dumps(data).encode()
-            except ValueError:
-                pass
+            if data is not None:
+                pc_body = json.dumps({**data, "model": CFG["pc_model"]}).encode()
+                if self.path.startswith("/api/chat"):
+                    PRIMER.prime(data)  # keep the NUC ready in case the PC goes away
             attempts.append((CFG["pc"], pc_body))
-        attempts.append((CFG["local"], body))  # the NUC itself, with the original model name
+        attempts.append((CFG["local"], local))  # the NUC itself, with the original model name
 
         for base, payload in attempts:
             try:
@@ -252,8 +399,10 @@ def main() -> None:
     # (chat, pull or delete models) from the PC.
     status = ThreadingHTTPServer(("127.0.0.1", port + 1), StatusOnlyHandler)
     threading.Thread(target=status.serve_forever, daemon=True).start()
-    print(f"[router] listening on 127.0.0.1:{port}; PC brain at {CFG['pc']} ({CFG['pc_model']})", flush=True)
+    print(f"[router] listening on 127.0.0.1:{port}; PC brain at {CFG['pc']} ({CFG['pc_model']}); "
+          f"NUC settings {LOCAL_OPTIONS}", flush=True)
     WATCH.pc_up()
+    PRIMER.replay_saved()  # warm the NUC's prompt cache after a restart
     server.serve_forever()
 
 

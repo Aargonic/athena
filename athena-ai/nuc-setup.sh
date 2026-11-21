@@ -152,7 +152,9 @@ Requires=ollama.service
 [Service]
 Type=oneshot
 ExecStartPre=/bin/sh -c 'for i in \$\$(seq 1 60); do curl -s http://127.0.0.1:11434 >/dev/null && exit 0; sleep 1; done'
-ExecStart=/usr/bin/curl -s -m 900 http://127.0.0.1:11434/api/generate -d '{"model":"$MODEL","keep_alive":-1}'
+# Same settings as the router sends (athena_router.py LOCAL_OPTIONS), so the first chat
+# doesn't reload the model: 16k context, all but 2 threads, batch 128.
+ExecStart=/usr/bin/curl -s -m 900 http://127.0.0.1:11434/api/generate -d '{"model":"$MODEL","keep_alive":-1,"options":{"num_ctx":16384,"num_thread":$(( $(nproc) > 4 ? $(nproc) - 2 : 2 )),"num_batch":128}}'
 
 [Install]
 WantedBy=multi-user.target

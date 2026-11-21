@@ -156,6 +156,77 @@ def claude(question: str, context: str = "", folder: str = "", allow_edits: bool
     return result or "(Claude returned no text.)"
 
 
+# ---------- long Claude jobs run in the background ----------
+# A Claude job can take minutes (737 s once, ending in an empty answer: docs/FAILURE-TAXONOMY.md).
+# ask_claude waits CLAUDE_WAIT seconds; if Claude isn't done by then, Athena tells the user it's
+# underway instead of going silent, and the job carries on in its own process (it survives the
+# MCP server restarting). claude_result fetches the answer later.
+
+CLAUDE_WAIT = float(os.environ.get("CLAUDE_WAIT", "20"))
+JOBS_DIR = Path(__file__).resolve().parent / "claude-jobs"
+JOB_KEEP_DAYS = 7
+
+
+def _job_path(job: str, kind: str) -> Path:
+    return JOBS_DIR / f"{job}.{kind}.json"
+
+
+def start_claude_job(question: str, context: str, folder: str, allow_edits: bool) -> str:
+    JOBS_DIR.mkdir(exist_ok=True)
+    cutoff = time.time() - JOB_KEEP_DAYS * 86400
+    for old in JOBS_DIR.glob("*.json"):
+        if old.stat().st_mtime < cutoff:
+            old.unlink(missing_ok=True)
+    job = "c" + time.strftime("%m%d-%H%M%S")
+    while _job_path(job, "spec").exists():
+        job += "x"
+    _job_path(job, "spec").write_text(json.dumps({
+        "question": question, "context": context, "folder": folder, "allow_edits": allow_edits,
+        "started": time.time()}), encoding="utf-8")
+    flags = {}
+    if os.name == "nt":
+        flags["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        flags["start_new_session"] = True
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--claude-job", job],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
+    return job
+
+
+def run_claude_job(job: str) -> None:
+    """Entry point of the background process: run the job, then write its result."""
+    spec = json.loads(_job_path(job, "spec").read_text(encoding="utf-8"))
+    try:
+        result = claude(spec["question"], spec["context"], spec["folder"], spec["allow_edits"])
+    except Exception as e:  # report it rather than leave the job hanging forever
+        result = f"Claude Code failed: {e}"
+    tmp = _job_path(job, "tmp")
+    tmp.write_text(json.dumps({"result": result, "finished": time.time()}), encoding="utf-8")
+    tmp.replace(_job_path(job, "result"))
+
+
+def claude_job_status(job: str, wait: float = 0) -> tuple[str, str]:
+    """("done", answer) | ("running", note) | ("unknown", note)."""
+    job = job.strip()
+    if not job or not _job_path(job, "spec").exists():
+        return "unknown", f"There's no Claude job called {job!r}."
+    deadline = time.time() + wait
+    while True:
+        done = _job_path(job, "result")
+        if done.exists():
+            return "done", json.loads(done.read_text(encoding="utf-8"))["result"]
+        if time.time() >= deadline:
+            break
+        time.sleep(0.5)
+    started = json.loads(_job_path(job, "spec").read_text(encoding="utf-8"))["started"]
+    minutes = (time.time() - started) / 60
+    if minutes > CLAUDE_TIMEOUT / 60 + 2:  # the job process died without writing a result
+        return "done", "Claude's job stopped without an answer (the job process ended). Try asking again."
+    return "running", (f"Claude is still working on this (job {job}, {minutes:.0f} min so far). "
+                       f"Tell your user it's underway, then get the answer later with "
+                       f"claude_result(job=\"{job}\") when they ask.")
+
+
 # ---------- free cloud APIs ----------
 
 def gemini(question: str, context: str = "", web_search: bool = False) -> str:
@@ -254,8 +325,19 @@ def build_server():
         project work. It can search the web, and read the files in `folder` (a
         full path, e.g. C:\\Users\\me\\Projects\\app) to work on a real project.
         Set allow_edits=true ONLY when your user explicitly said Claude may change
-        files in that folder. Can take a few minutes on big tasks."""
-        return _lock_message() or claude(question, context, folder, allow_edits)
+        files in that folder. Big tasks take minutes: if Claude isn't done in about
+        20 seconds you get a job id back; tell your user it's underway and fetch the
+        answer later with claude_result."""
+        blocked = _lock_message()
+        if blocked:
+            return blocked
+        job = start_claude_job(question, context, folder, allow_edits)
+        return claude_job_status(job, wait=CLAUDE_WAIT)[1]
+
+    @mcp.tool()
+    def claude_result(job: str) -> str:
+        """The answer to an ask_claude job that was still running (job id like c1121-083005)."""
+        return claude_job_status(job)[1]
 
     @mcp.tool()
     def ask_gemini(question: str, context: str = "", web_search: bool = False) -> str:
@@ -455,5 +537,7 @@ def check() -> None:
 if __name__ == "__main__":
     if "--check" in sys.argv:
         check()
+    elif "--claude-job" in sys.argv:
+        run_claude_job(sys.argv[sys.argv.index("--claude-job") + 1])
     else:
         build_server().run()  # stdio transport, launched by OpenJarvis

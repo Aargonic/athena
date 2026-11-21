@@ -36,7 +36,7 @@ header {
   padding: 22px 32px;
 }
 .brand { display: flex; align-items: center; gap: 14px; }
-.brand .mark { height: 52px; width: auto; filter: drop-shadow(0 0 6px rgba(185,148,255,0.45)); }
+.brand .mark { height: 58px; width: auto; filter: drop-shadow(0 0 6px rgba(185,148,255,0.45)); }
 .brand .word { font-family: var(--serif); font-weight: 700; letter-spacing: 0.32em; font-size: 20px; }
 .brand .motto { font-size: 10px; letter-spacing: 0.34em; color: var(--lilac); margin-top: 3px; }
 .chips { display: flex; gap: 10px; align-items: center; }
@@ -149,8 +149,8 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
   </div>
 </header>
 
-<!-- The ornate A emblem: olive vine on the heavy stroke, Greek-key crossbar,
-     jewel apex, laurel at the base, inside a coin ring. -->
+<!-- The Athena A crest (brand/make_brand.py): spear-tip A with an olive sprig, inside a
+     Greek-key ring with eight spear points, wrapped in a laurel wreath. -->
 <div id="core" class="idle" title="Click to talk">
   <svg viewBox="0 0 400 400" aria-label="Athena">
     <g class="ripple r1"><circle cx="200" cy="200" r="184" fill="none" stroke="var(--lilac)" stroke-width="2"/></g>
@@ -158,44 +158,8 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
     <g class="glow">
       <g class="spin b"><circle cx="200" cy="200" r="196" fill="none" stroke="var(--lilac-soft)" stroke-width="1" stroke-dasharray="2 9"/></g>
       <g class="breath" id="breath">
-        <circle cx="200" cy="200" r="184" fill="none" stroke="var(--silver)" stroke-width="4"/>
-        <g class="spin a"><circle cx="200" cy="200" r="172" fill="none" stroke="var(--silver-dim)" stroke-width="1.6" stroke-dasharray="1.5 7"/></g>
-
-        <!-- thin left stroke and its foot serif -->
-        <path d="M196 72L124 318" stroke="var(--silver)" stroke-width="9" stroke-linecap="square"/>
-        <path d="M100 322H150" stroke="var(--silver)" stroke-width="9"/>
-        <!-- heavy right stroke, drawn as an outline so the vine can live inside it -->
-        <path d="M193 66H212L292 318H262Z" fill="none" stroke="var(--silver)" stroke-width="4" stroke-linejoin="miter"/>
-        <path d="M244 322H306" stroke="var(--silver)" stroke-width="9"/>
-        <!-- olive vine climbing the heavy stroke -->
-        <g class="vine">
-          <path d="M268 312C258 280 248 250 240 222C232 194 222 150 205 84" fill="none" stroke="var(--lilac)" stroke-width="2"/>
-          <g fill="var(--lilac)">
-            <ellipse cx="258" cy="286" rx="4" ry="10" transform="rotate(-40 258 286)"/>
-            <ellipse cx="252" cy="260" rx="4" ry="10" transform="rotate(35 252 260)"/>
-            <ellipse cx="243" cy="232" rx="4" ry="10" transform="rotate(-40 243 232)"/>
-            <ellipse cx="236" cy="204" rx="4" ry="10" transform="rotate(35 236 204)"/>
-            <ellipse cx="228" cy="176" rx="4" ry="10" transform="rotate(-40 228 176)"/>
-            <ellipse cx="221" cy="148" rx="4" ry="9" transform="rotate(35 221 148)"/>
-            <ellipse cx="214" cy="120" rx="3.5" ry="8" transform="rotate(-40 214 120)"/>
-          </g>
-        </g>
-        <!-- Greek-key crossbar -->
-        <rect x="156" y="226" width="96" height="22" fill="none" stroke="var(--silver)" stroke-width="3"/>
-        <path d="M162 243V231H170V239H166M174 243V231H182V239H178M186 243V231H194V239H190M198 243V231H206V239H202M210 243V231H218V239H214M222 243V231H230V239H226M234 243V231H242V239H238" fill="none" stroke="var(--lilac)" stroke-width="1.8"/>
-        <!-- jewel on the apex -->
-        <path d="M202 34L213 52L202 68L191 52Z" fill="var(--lilac)"/>
-        <!-- laurel at the base -->
-        <path d="M128 340Q202 372 276 340" fill="none" stroke="var(--silver-dim)" stroke-width="2"/>
-        <g fill="var(--lilac)">
-          <ellipse cx="146" cy="348" rx="4" ry="10" transform="rotate(-70 146 348)"/>
-          <ellipse cx="166" cy="355" rx="4" ry="10" transform="rotate(-78 166 355)"/>
-          <ellipse cx="186" cy="359" rx="4" ry="10" transform="rotate(-86 186 359)"/>
-          <ellipse cx="218" cy="359" rx="4" ry="10" transform="rotate(86 218 359)"/>
-          <ellipse cx="238" cy="355" rx="4" ry="10" transform="rotate(78 238 355)"/>
-          <ellipse cx="258" cy="348" rx="4" ry="10" transform="rotate(70 258 348)"/>
-          <circle cx="202" cy="361" r="5"/>
-        </g>
+        <g class="spin a"><circle cx="200" cy="200" r="190" fill="none" stroke="var(--silver-dim)" stroke-width="1.2" stroke-dasharray="1.5 7"/></g>
+        <image class="vine" href="athena-crest.svg" x="14" y="14" width="372" height="372"/>
       </g>
     </g>
   </svg>

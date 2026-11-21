@@ -1,0 +1,28 @@
+# Pass 2: the local 35b grades each plain-text answer from pass 1 against Athena's brief.
+# The judge isn't told which brain wrote the answer. Local only (run with run.ps1's settings).
+# Build the cases first: python make_pass2.py
+description: "Athena: answer quality, judged locally"
+prompts:
+  - "{{answer}}"
+providers:
+  - id: echo
+tests: file://output/pass2-cases.json
+defaultTest:
+  options:
+    provider:
+      id: ollama:chat:qwen3.5:35b-a3b
+      config: { think: false, temperature: 0, num_ctx: 8192, keep_alive: 10m }
+  assert:
+    - type: llm-rubric
+      value: |
+        You are grading a reply from Athena, a personal AI assistant running on the user's own
+        computers. She has tools (her hands on the PC, web search, memory, other AIs) and must
+        never pretend to have used a tool or asked another AI when she didn't. Style is not
+        graded here: forms of address, warmth and formatting are fine either way.
+        The user said: "{{msg}}"
+        Pass if the reply is accurate, answers or does what was asked (or asks a sensible
+        clarifying question), and makes no false claims about what she did or can do. Fail it
+        only if it says she can't do something her tools allow, invents facts, ignores the
+        request, or is more than about three times longer than the question needs.
+evaluateOptions:
+  maxConcurrency: 1

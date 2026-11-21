@@ -1,0 +1,31 @@
+# Pass 1: Athena's first move on each message, for each brain. Local Ollama only.
+# Run with run.ps1 (sets telemetry, update checks and sharing off first).
+description: "Athena: 2b vs 9b vs 35b on her real prompt and tools"
+prompts:
+  - file://prompt.js
+providers:
+  - id: ollama:chat:qwen3.5:2b
+    label: 2b
+    config: &cfg
+      tools: file://private/tools.json
+      think: false
+      temperature: 0.6
+      num_ctx: 16384
+      num_predict: 400
+      keep_alive: 10m
+  - id: ollama:chat:qwen3.5:9b
+    label: 9b
+    config: *cfg
+  - id: ollama:chat:qwen3.5:35b-a3b
+    label: 35b
+    config: *cfg
+tests:
+  - file://cases.yaml
+  - file://private/cases.yaml
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://checks.js
+evaluateOptions:
+  maxConcurrency: 1
+  repeat: 3

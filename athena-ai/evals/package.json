@@ -1,0 +1,6 @@
+{
+  "name": "athena-evals",
+  "private": true,
+  "description": "Athena's evals with promptfoo, run against local Ollama only (see README.md)",
+  "dependencies": { "promptfoo": "0.126.0" }
+}

@@ -36,6 +36,12 @@ everything after it.
 > check, so she consults her tools instead of trusting old conversation. Prove it with replays of
 > this week's failures: the Desktop refusal and `$env:Desktop` must not recur in 10 tries each.
 
+**From the promptfoo eval (docs/EVAL-PROMPTFOO.md), the first two fixes for D:**
+- Make `user_words` required in pc_control. Correct scripts are being refused because it's left out.
+- Accept or flatten arguments placed outside `params`.
+
+Re-run `evals/run.ps1` after the fixes; the target is 9b `pc` and `args` ≥ 90%.
+
 ## E. Break it on purpose
 > Write a fault-injection suite: PC brain killed mid-reply, cable unplugged, NUC power cut, Wi-Fi
 > down, server crash. For each, measure (with Uptime Kuma) time to recover and what I see

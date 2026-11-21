@@ -66,11 +66,45 @@ were run twice with the same times.
 service): the server crash was back in **10.5 s**. systemd counted one restart and started a
 new process.
 
+## The outside observer: Uptime Kuma (21 Nov)
+Uptime Kuma watches Athena's parts and keeps a record of every outage, separately from Athena
+and from the probe.
+- **Where:** on the NUC, as the `athena-kuma` service (`nuc-kuma-service.sh`). It starts at boot
+  and restarts if it stops.
+- **Versions:** Uptime Kuma 2.5.12 (the latest stable; it fixes security holes in earlier 2.5.x)
+  on Node.js 22.23.5 (the patched release Kuma's notes ask for; checked against nodejs.org's
+  SHASUMS256). Both live in the NUC's home folder (`~/uptime-kuma`, `~/.local/opt/node`).
+- **Who can reach it:** the NUC only (127.0.0.1:3001). The app's link forwards it, so it's at
+  http://localhost:3001 on the PC while the app is open. Your admin login protects it.
+- **No calls home:** the update check is off. The only outside traffic is the internet ping.
+- **Its data** (`~/uptime-kuma/data`) is readable by Athena's account only.
+
+| Monitor | Checks | Every |
+|---|---|---|
+| Athena's server (NUC) | `127.0.0.1:8000/health` | 20 s |
+| Brain router (NUC) | `127.0.0.1:11435/api/version` | 20 s |
+| NUC brain (Ollama) | `127.0.0.1:11434/api/version` | 20 s |
+| PC brain | `192.168.50.1:11434/api/version` (down whenever the PC is off or asleep) | 20 s |
+| Internet (NUC Wi-Fi) | ping 1.1.1.1 | 60 s |
+
+**Proof that it sees a fault:** the PC brain was stopped twice. Kuma recorded each outage and
+each recovery on its own:
+- down at 19:43:49, back at 19:46:49
+- down at 19:48:49, back at 19:50:49
+
+**Its blind spot:** it checks every 20 s, so an outage that heals faster can fall between two
+checks. The 13 s server crash in the same run never showed up. Those quick ones are what the
+probe and systemd's restart count (`systemctl show athena-server -p NRestarts`) are for.
+
+**A probe fix found on the way:** with the PC brain off, the NUC answers, so the probe never
+saw a failure and never restarted the PC's Ollama. It now restarts it after the two PC-brain
+faults.
+
 ## Still to do
 - **The faults that need your hands** (`tests/faults/FAULTS.md`): cable unplugged, NUC power
   cut (after the BIOS "Power On" setting), Wi-Fi down, and a game on the PC. Each runs with
   the probe watching.
 - **A slow takeover after a mid-reply failure:** the NUC first finishes the reply the PC
   dropped. Cancelling that abandoned reply would make the next answer come sooner.
-- **Uptime Kuma** (the outside observer the step asked for): a download onto the NUC, so it
-  waits for your OK. The probe above already measures from your side.
+- **Alerts from Kuma:** it records outages but doesn't tell anyone yet. ntfy to your phone
+  belongs to step 3 of the Jarvis plan.

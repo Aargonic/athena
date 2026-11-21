@@ -100,7 +100,7 @@ def connect_nuc(status) -> str | None:
     global LINK
     status("Connecting over the cable…")
     from athena_link import Link
-    LINK = Link(f"{NUC_USER}@{NUC}", [(8001, 8000), (8002, 11436)], log=log)
+    LINK = Link(f"{NUC_USER}@{NUC}", [(8001, 8000), (8002, 11436), (3001, 3001)], log=log)
     LINK.start()
     if not wait_for(8001, 15):
         return None

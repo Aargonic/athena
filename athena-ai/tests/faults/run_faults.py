@@ -256,6 +256,10 @@ def run_fault(name: str, link) -> dict:
         print("   didn't recover by itself; repairing for the next fault", flush=True)
         repair()
         link.stop()
+    elif name.startswith("pc_brain"):
+        # Athena rides through these on the NUC's brain, so the probe never sees a failure;
+        # the PC's brain itself stays off until restarted (repair_pc_ollama checks first).
+        repair()
     out = {"fault": name, "what": what, "injected": note, "t_fault": t_fault,
            "broke": seen_bad, "self_recovered": self_recovered,
            "seconds_to_recover": round(recovered - t_fault, 1) if recovered else None,

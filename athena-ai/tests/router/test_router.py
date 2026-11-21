@@ -109,7 +109,22 @@ def main() -> None:
     check("warm-up saved for after a restart", r.PRIME_FILE.exists())
     r.PRIME_FILE.unlink(missing_ok=True)
 
-    # 4. Not OpenJarvis's prompt shape: left alone
+    # 4. An earlier "can't" in the chat: a note on the newest message only, kept on later turns
+    hist = [{"role": "system", "content": SYSTEM.replace("08:05", "09:00")},
+            {"role": "user", "content": "have claude read this page"},
+            {"role": "assistant", "content": "Claude can't read URLs, Sir."},
+            {"role": "user", "content": "try again"}]
+    chat(port, hist)
+    b4 = pc_seen[-1]  # the PC is "on" since part 3
+    check("note added after an earlier can't", b4["messages"][3]["content"].endswith(r.CANT_NOTE)
+          and r.CANT_NOTE not in b4["messages"][1]["content"])
+    chat(port, hist + [{"role": "assistant", "content": "Done, here's the summary."},
+                       {"role": "user", "content": "thanks"}])
+    b5 = pc_seen[-1]
+    check("earlier message keeps its note (same prefix)", b5["messages"][3]["content"] == b4["messages"][3]["content"])
+    check("no note without an earlier can't", r.CANT_NOTE not in b2["messages"][3]["content"])
+
+    # 5. Not OpenJarvis's prompt shape: left alone
     d = {"messages": [{"role": "system", "content": "plain"}, {"role": "user", "content": "q"}]}
     check("prompt without a clock left alone", not r.cache_friendly(d) and d["messages"][1]["content"] == "q")
     print("ALL PASS" if not fails else f"{fails} FAILED")

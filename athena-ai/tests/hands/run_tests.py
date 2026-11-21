@@ -94,9 +94,19 @@ def send(batch: list[dict]) -> list[dict]:
     r = subprocess.run(SSH + ["python3", "~/athena-ai/tests_nuc_send.py"], input=json.dumps(batch).encode(),
                        capture_output=True, timeout=600 + 60 * len(batch))
     try:
-        return json.loads(r.stdout.decode())
+        out = json.loads(r.stdout.decode())
     except ValueError:
         raise RuntimeError("NUC sender failed: " + r.stderr.decode(errors="replace")[-800:])
+    # Since step D the tool's text starts with "STATUS: ..." and may end with VERIFIED / FIX
+    # sections. Score the hands' own result text (as before) and keep the status apart.
+    for item in out:
+        text = str(item.get("result", ""))
+        if text.startswith("STATUS: "):
+            first, _, rest = text.partition("\n")
+            item["status"] = first[len("STATUS: "):].strip()
+            item["raw"] = text
+            item["result"] = re.split(r"\n(?:VERIFIED \(checked|FIX: )", rest, maxsplit=1)[0]
+    return out
 
 
 def chat(text: str) -> str:

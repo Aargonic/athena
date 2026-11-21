@@ -136,19 +136,30 @@ _stamps: "OrderedDict[tuple[int, str], tuple[str, float]]" = OrderedDict()
 _stamps_lock = threading.Lock()
 
 
-def _stamp_for(index: int, content: str, now_text: str) -> str:
-    """The time stamp a user message was first sent with, so the same message looks the same
-    in every later request of its chat (the prompt cache only reuses an exact prefix)."""
+def _rendered(index: int, content: str, make) -> str:
+    """How a user message was first sent (time stamp, any note), so the same message looks
+    the same in every later request of its chat (the prompt cache only reuses an exact prefix)."""
     key = (index, content)
     with _stamps_lock:
         hit = _stamps.get(key)
         if hit and time.time() - hit[1] < STAMP_KEEP_S:
             return hit[0]
-        _stamps[key] = (now_text, time.time())
+        text = make()
+        _stamps[key] = (text, time.time())
         _stamps.move_to_end(key)
         while len(_stamps) > 500:
             _stamps.popitem(last=False)
-        return now_text
+        return text
+
+
+# An earlier reply that says something can't be done. Models stick to what they said before
+# in a chat, even when it was wrong (docs/EVAL-PROMPTFOO.md, step D replays: the 35b repeated
+# "Claude can't read URLs" 10 times out of 10, against its own tool description).
+OLD_CANT = re.compile(r"\b(can'?t|cannot|can not|unable to|isn'?t able|not able to|doesn'?t have|"
+                      r"don'?t have|no access|not allowed|never allowed|isn'?t allowed)\b", re.IGNORECASE)
+CANT_NOTE = ("\n\n[Note: an earlier reply in this chat says something can't be done. That may be out "
+             "of date or wrong. Go by your tools' current descriptions: call capabilities, or try "
+             "once if it's safe, before repeating it.]")
 
 
 def cache_friendly(data: dict) -> bool:
@@ -173,9 +184,14 @@ def cache_friendly(data: dict) -> bool:
     now_text = m.group(1).strip()
     msgs[0]["content"] = (system[:m.start()] + " Each of their messages starts with their local time"
                           " when they sent it, in brackets." + system[m.end():])
-    for i, msg in enumerate(msgs):
-        if msg.get("role") == "user" and isinstance(msg.get("content"), str):
-            msg["content"] = f"[{_stamp_for(i, msg['content'], now_text)}] {msg['content']}"
+    users = [i for i, m in enumerate(msgs) if m.get("role") == "user" and isinstance(m.get("content"), str)]
+    last = users[-1] if users else -1
+    stale = any(m.get("role") == "assistant" and isinstance(m.get("content"), str) and OLD_CANT.search(m["content"])
+                for m in msgs[:last])
+    for i in users:
+        content = msgs[i]["content"]
+        note = CANT_NOTE if i == last and stale else ""
+        msgs[i]["content"] = _rendered(i, content, lambda c=content, n=note: f"[{now_text}] {c}{n}")
     return True
 
 

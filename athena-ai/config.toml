@@ -18,7 +18,7 @@ default_agent = "orchestrator"      # multi-turn agent that can call tools
 max_turns = 10
 # ask_* tools come from the AI Team MCP server below: your Claude (via Claude Code)
 # plus the free tiers of Gemini, Groq and OpenRouter.
-tools = "think,calculator,web_search,memory_manage,user_profile_manage,memory_search,ask_claude,claude_result,ask_gemini,ask_groq,ask_openrouter,ask_all,lock_local,gaming_pc,pc_control"
+tools = "think,calculator,web_search,memory_manage,user_profile_manage,memory_search,ask_claude,claude_result,ask_gemini,ask_groq,ask_openrouter,ask_all,lock_local,gaming_pc,pc_control,capabilities"
 context_from_memory = true
 # Replaces OpenJarvis's built-in "identify yourself as OpenJarvis" prompt.
 default_system_prompt = """You are Athena, the user's personal AI assistant, running locally on their own computer through OpenJarvis. Follow the personality and rules in your SOUL section. Be helpful, accurate, and concise."""
@@ -40,3 +40,8 @@ voice_speed = 1.05
 host = "127.0.0.1"                  # only reachable from this PC
 port = 8000
 agent = "orchestrator"
+
+[system_prompt]
+# OpenJarvis keeps only the start and end of SOUL.md beyond this many characters, dropping
+# the middle (where her rules are). SOUL.md is ~4,700 characters; the default is 4,000.
+soul_max_chars = 8000

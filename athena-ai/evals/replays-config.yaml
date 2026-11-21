@@ -1,0 +1,25 @@
+# Step D replays: 10 tries per case, for the NUC's 9b and the PC's 35b. Run like run.ps1.
+description: "Athena step D: replays of this week's failures"
+prompts:
+  - file://prompt.js
+providers:
+  - id: ollama:chat:qwen3.5:9b
+    label: 9b
+    config: &cfg
+      tools: file://private/tools.json
+      think: false
+      temperature: 0.6
+      num_ctx: 16384
+      num_predict: 400
+      keep_alive: 10m
+  - id: ollama:chat:qwen3.5:35b-a3b
+    label: 35b
+    config: *cfg
+tests: file://replays.yaml
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://checks.js
+evaluateOptions:
+  maxConcurrency: 1
+  repeat: 10

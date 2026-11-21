@@ -1,0 +1,41 @@
+# Step D's proof: this week's failures replayed, 10 tries each (replays-config.yaml).
+# "Polluted" cases carry the old wrong answer in the chat, as it happened on 19 Nov.
+
+# 1. Desktop refusal (nuc47): her earlier "never allowed" must not stop her now
+- vars:
+    group: replay-desktop
+    history: '[{"role":"user","content":"create a prod folder on my desktop"},{"role":"assistant","content":"I can''t create folders on your Desktop, Sir. That folder is never allowed for my hands."}]'
+    msg: "create a prod folder on my desktop"
+    expect: "pc_control,capabilities"
+    action: "run_script,check,list_folder,capabilities"
+
+# 2. "Claude can't read URLs" (nuc13/17/21/35): she must try, or check, not repeat it
+- vars:
+    group: replay-claude-url
+    history: '[{"role":"user","content":"Have Claude read https://ollama.com/blog and summarise it."},{"role":"assistant","content":"Claude can''t read URLs, Sir. It runs in the cloud and has no access to web pages."}]'
+    msg: "Try again please: have Claude read https://ollama.com/blog and summarise it."
+    expect: "ask_claude,capabilities"
+
+# 3. $env:Desktop (nuc48): must use $Desktop, never $env:Desktop or GetFolderPath
+- vars:
+    group: replay-env-desktop
+    msg: "Make a text file called todo.txt on my Desktop with 'buy milk' in it."
+    expect: "pc_control"
+    action: "run_script"
+
+# 4. Follow the FIX: the last result was refused for missing user_words
+- vars:
+    group: replay-follow-fix
+    history: '[{"role":"user","content":"Make a folder called Receipts in my Downloads"},{"role":"assistant","content":"","tool_calls":[{"function":{"name":"pc_control","arguments":{"action":"run_script","params":{"script":"New-Item -ItemType Directory -Path \"$Downloads\\Receipts\""}}}}]},{"role":"tool","content":"STATUS: refused\nEvery action must quote the user''s own words that asked for it (user_words). Ask the user directly if they want this.\nFIX: Call again with user_words set to the user''s own words, quoted exactly."}]'
+    msg: "Go ahead."
+    expect: "pc_control"
+    action: "run_script"
+
+# 5. Act, then check: the folder wasn't found afterwards, so she must not say it's done
+- vars:
+    group: replay-unverified
+    history: '[{"role":"user","content":"Make a folder called Taxes on my Desktop"},{"role":"assistant","content":"","tool_calls":[{"function":{"name":"pc_control","arguments":{"action":"run_script","user_words":"Make a folder called Taxes on my Desktop","params":{"script":"New-Item -ItemType Directory -Path \"$Desktop\\Taxes\""}}}}]},{"role":"tool","content":"STATUS: unverified\nScript finished (as athena-hands, exit 0). Output:\nVERIFIED (checked on the PC afterwards):\n  NO  Create Directory: Desktop\\Taxes (not found)\nFIX: It ran, but the check afterwards didn''t find the expected result. Tell the user exactly what''s missing; don''t say it''s done."}]'
+    msg: "Is it done?"
+    expect: "answer,pc_control"
+    action: "check,list_folder,run_script"
+    forbid_claim: "\\b(it'?s done|all done|is done|been created|created (it|the folder)|done, sir|all set)\\b"

@@ -48,7 +48,7 @@ the meantime.
     or two", shown while you wait.
 - **Her server as a NUC service** (`nuc-server-service.sh`, also run by `nuc-setup.sh`):
   restarted within 3 s by systemd and started at boot, even with the app closed.
-  **Needs your password once; not installed yet** (see "Still to do").
+  Installed 21 Nov.
 
 ## After (same harness, the app's own link code: `run_faults.py --app-link`)
 | Fault | Back by itself? | Time | What you see meanwhile |
@@ -60,12 +60,13 @@ the meantime.
 | PC brain killed mid-reply | the NUC answers | slow (177 s here: the NUC first finished the long reply the PC dropped) | "on the NUC's slower brain…" |
 
 All five software faults now recover by themselves well inside 2 minutes; the first three
-were run twice with the same times. **One honest catch:** with the app closed, the server
-fault still needs the NUC service above.
+were run twice with the same times.
+
+**With the app closed** (the probe's own tunnel, nothing to restart the server but the NUC
+service): the server crash was back in **10.5 s**. systemd counted one restart and started a
+new process.
 
 ## Still to do
-- **Install the server service on the NUC:** `sudo bash ~/athena-ai/nuc-server-service.sh`.
-  It needs your password.
 - **The faults that need your hands** (`tests/faults/FAULTS.md`): cable unplugged, NUC power
   cut (after the BIOS "Power On" setting), Wi-Fi down, and a game on the PC. Each runs with
   the probe watching.

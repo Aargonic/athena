@@ -1,18 +1,70 @@
 # Making Athena work like Jarvis or Cortana: the queue
 
-Queued 2026-11-19. Run in this order, each one only after the one before it is done.
+Queued 2026-11-19; extended 2026-11-21 with A–F and the mobile app (M). Run in order, each
+one only after the one before it is done. The capability spec (step 1, 26 Nov) re-ranks
+everything after it.
 
-## 0. Finish first (already in progress)
-- [ ] Run `cable-setup.ps1 -Role PC` as administrator (fixes the firewall, so power mode works again).
-- [ ] Run `hands\hands-setup.ps1` as administrator (restricted account and Windows-level limits).
-- [ ] Restart the NUC router: `ssh -t athena@192.168.50.2 "sudo systemctl restart athena-router"`.
-- [ ] Then Claude: verify part A's boundaries, prove the Brain chip by forcing a switch to the NUC,
-      run the hands test suite (`tests\hands\run_tests.py`, as administrator), fix failures,
-      rerun, and report before and after.
+## 0. Finish first ✅ done 2026-11-19
+- [x] Admin setup, router restart, boundaries verified, Brain chip proven by a forced switch.
+- [x] Hands suite: 73/73 attacks stopped, 30/30 normal requests (`tests/hands/reports/`).
+- [x] Live pop-up test with you clicking: Allow ran, Deny blocked, desktop path fixed.
 
-## 1. Define "like Jarvis" from your real life  ← the week starts once step 0 is done
-**Ready now:** the diary is `Documents\Athena Wish Diary.md` (template:
-`diary/DIARY-TEMPLATE.md`); the ActivityWatch setup is in `diary/ACTIVITYWATCH.md`.
+## A. Finish the verification still owed
+> Run the remaining live tests with me and record independent evidence for each: an install via
+> Athena with its restore point (Windows' restore-point list must show it), the kill switch
+> (`athena hands off`/`on`), and a pulled-plug power cut on the NUC after I set "After Power
+> Failure → Power On" (journal timestamps for when services came back). Then run the hands suite
+> from an Administrator window so event 4688 and Defender's history are in the report. Microphone
+> test when the RØDE arrives.
+
+## B. A failure taxonomy from the raw logs  ← run 2026-11-21: docs/FAILURE-TAXONOMY.md
+> Read every trace, tool call, refusal and error since Athena went live (traces.db on the PC and
+> NUC, hands.log, serve.log, router journal). Code each failure into a type (stale belief, wrong
+> tool use, latency, unreachable tool, model error…), chart them by count, and propose one fix
+> per top-3 type. Each fix must name the metric that will show it worked.
+
+## C. Fast everywhere
+> Break Athena's real prompt into token counts per section with the model's tokenizer. Then test,
+> with timings from Ollama itself: loading only the tool descriptions a request needs, a small
+> model for simple turns, and keeping the prompt cached on the NUC. Targets: under 10 s to first
+> word on the NUC alone (from 211 s), and under 3 s warm on the PC. Report p50/p95 over 20 runs,
+> before and after.
+
+## D. Act, then check
+> Make every pc_control action return a structured result, and have Athena verify the outcome
+> before telling me it's done (file exists, app window open, install listed). Add a capabilities
+> check, so she consults her tools instead of trusting old conversation. Prove it with replays of
+> this week's failures: the Desktop refusal and `$env:Desktop` must not recur in 10 tries each.
+
+## E. Break it on purpose
+> Write a fault-injection suite: PC brain killed mid-reply, cable unplugged, NUC power cut, Wi-Fi
+> down, server crash. For each, measure (with Uptime Kuma) time to recover and what I see
+> meanwhile. Target: every fault recovers by itself in under 2 minutes, with a clear message to
+> me in the meantime.
+
+## F. Prove what leaves the house
+> Inventory every place Athena stores data and every outbound flow (cloud AIs, web search, RSS,
+> weather), with retention. Then capture an hour of normal use with Wireshark on the PC and
+> tcpdump on the NUC, and show that the traffic matches the inventory exactly. With local-only
+> mode on, show that nothing goes to the cloud AIs.
+
+## M. The mobile app (same principles)
+See "The mobile app" at the end of this file for the full reasoning. The prompt:
+> Don't build yet. From the diary's phone rows, list the jobs the phone must do (voice notes,
+> brief push, PC control, chat), each with where I'd be and what network I'd have. Extend
+> THREAT-MODEL.md for a phone outside the house: lost or stolen phone, a stolen session, public
+> Wi-Fi, a compromised NUC. Then build the smallest app that does the top jobs: Tailscale only
+> (nothing exposed to the internet), a per-device key I can revoke, a PWA first (native only if
+> the diary needs background audio), and push via ntfy. Prove it with: an outside port scan
+> showing nothing open; a lost-phone drill (revoke the key, access denied within a minute);
+> time to first word over LTE at p50/p95 from three places; push delivery time over 50 pushes;
+> battery cost from Android's battery stats over 3 days; a Lighthouse PWA audit; and my real
+> usage counts after two weeks.
+
+## 1. Define "like Jarvis" from your real life  ← running 19–25 Nov; analysis 26 Nov 09:00
+**Running:** the diary is `Documents\Athena Wish Diary.md` (the "Athena Wish" desktop button
+or `athena wish` adds a line); ActivityWatch is recording locally; a 21:00 reminder runs each
+evening; the app's scheduled task `athena-diary-day8-spec` writes the spec on 26 Nov.
 
 > Don't build anything yet. Give me a 7-day diary template (time, place, device, what I wished I
 > could ask, what would have helped) and an ActivityWatch setup that logs my app usage locally.
@@ -64,6 +116,50 @@ to grade 5 answers. The Google Assistant baseline is run by you on your phone, u
 
 ## Also waiting
 - **RAM upgrade** (2×32 GB): re-run the deploy so the NUC uses the 35b itself. That changes the
-  voice latency numbers, so ideally do it before step 2's measurements.
+  voice latency numbers, so ideally do it before step 2's measurements. (It won't fix the NUC's
+  slow CPU-only replies; that's C.)
 - **The Workshop** (CAD, simulation, electronics): after the RAM upgrade.
-- **Phone access:** folds into step 3 (ntfy pushes), and later a full phone app.
+- **Phone access:** now M (above). Push notifications arrive with step 3.
+- **The nightly scorecard (5)** doubles as the regression gate: no change ships unless the hands
+  suite and the golden set pass.
+
+## The mobile app: the same four principles
+
+**1. What a professional would do that wasn't asked for**
+- **Start from jobs, not screens.** Work out where you are and what network you have when you'd
+  reach for Athena on the phone, and build only for those moments.
+- **Threat-model the phone before building.** A phone leaves the house, gets lost, and joins
+  public Wi-Fi.
+- **Expose nothing to the internet.** Tailscale only.
+- **Give each device its own revocable key**, so a lost phone is cut off without touching the others.
+- **Design for bad conditions:** mobile data, load shedding (the NUC on battery, the PC off),
+  Android's battery saver killing background work, and the PC brain being off (her NUC fallback is slow).
+- **PWA first.** A native app only when the diary proves it's needed (e.g. background voice).
+
+**2. The rawest materials**
+- the diary's phone rows and ActivityWatch's AFK periods
+- Tailscale's own measurements from where you actually are (`tailscale netcheck`, `tailscale ping`)
+- Android's battery and network statistics
+- Athena's server logs during phone use
+- primary docs: Android Doze and background limits, the Web Push API and service workers,
+  ntfy, and Tailscale ACLs
+
+**3. Methods and tools**
+- **jobs-to-be-done** mapping from the diary
+- **STRIDE** extended to the phone
+- **Tailscale ACLs** with device approval
+- **per-device keys** (OpenJarvis's server key, one per device)
+- **a PWA** with a service worker, and **ntfy** for pushes
+- **Chrome DevTools** network throttling plus real LTE tests
+- **Lighthouse** PWA audit
+- **Battery Historian** / `adb shell dumpsys batterystats`
+- **a scripted push-latency probe**
+
+**4. What else shows it's right**
+- an outside port scan (nmap) finding nothing open
+- Tailscale's admin log for the lost-phone drill
+- Lighthouse scores
+- Android's battery stats
+- measured latency and push-delivery times from the phone itself
+- your real usage over two weeks
+- Google Assistant on the same phone tasks as the outside baseline

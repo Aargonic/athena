@@ -1061,9 +1061,27 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, {"result": result, **info})
 
 
+def supervise() -> None:
+    """Keep the hands running: start them as a child and restart them within seconds if they
+    exit or crash (step E: before this, a crash left them down until the next sign-in).
+    More than 10 restarts in 5 minutes means something is really wrong: wait a minute."""
+    restarts: list[float] = []
+    while True:
+        child = subprocess.Popen([sys.executable, str(Path(__file__).resolve())], creationflags=NO_WINDOW)
+        code = child.wait()
+        now = time.time()
+        restarts = [t for t in restarts if now - t < 300] + [now]
+        log({"event": "supervisor_restart", "exit_code": code, "restarts_5min": len(restarts)})
+        time.sleep(60 if len(restarts) > 10 else 3)
+
+
 def main() -> None:
     if "--verify-log" in sys.argv:
         sys.exit(verify_log())
+    if "--supervise" in sys.argv:
+        _load_last_hash()
+        supervise()
+        return
     _load_last_hash()
     allowed_folders()  # writes the default list on first run
     log({"event": "start"})

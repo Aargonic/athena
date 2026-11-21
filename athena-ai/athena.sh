@@ -53,10 +53,26 @@ case "$cmd" in
         for s in ollama athena-router athena-preload; do
             printf '%-16s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"
         done ;;
+    serve-foreground)
+        # For the athena-server system service (nuc-server-service.sh): run in the
+        # foreground, so systemd restarts her server within seconds if it ever stops.
+        clear_session_lock
+        export VIRTUAL_ENV="$VENV"
+        if [[ -f "$HOME/.config/athena/server.key" ]]; then
+            OPENJARVIS_API_KEY="$(tr -d '\r\n' < "$HOME/.config/athena/server.key")"
+            export OPENJARVIS_API_KEY
+        fi
+        exec "$JARVIS" serve --host 127.0.0.1 --port 8000 ;;
     serve)
         # Her server for the HUD (chat, tools, voice), on 127.0.0.1:8000 only; the PC
         # reaches it through an SSH tunnel (`athena hud` on the PC does this).
         if ss -ltn | grep -q '127.0.0.1:8000 '; then echo "Athena's server is already running."; exit 0; fi
+        if systemctl is-enabled --quiet athena-server 2>/dev/null; then
+            # The service brings it back by itself after a crash; just wait for it.
+            for _ in $(seq 1 120); do ss -ltn | grep -q '127.0.0.1:8000 ' && break; sleep 1; done
+            if ss -ltn | grep -q '127.0.0.1:8000 '; then echo "Athena's server is running."; exit 0; fi
+            echo "Athena's server service isn't up; see: journalctl -u athena-server"; exit 1
+        fi
         clear_session_lock
         export VIRTUAL_ENV="$VENV"
         # Every /v1 request must carry this key (Authorization: Bearer). The app hands it

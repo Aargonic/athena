@@ -320,12 +320,20 @@ class Handler(BaseHTTPRequestHandler):
                 upstream = _conn(base, timeout=900)
                 upstream.request(method, self.path, body=payload or None, headers=headers)
                 resp = upstream.getresponse()
-            except OSError:
+                # Read the first piece before answering, so a brain that dies mid-reply
+                # (step E: PC's Ollama killed while writing) can still be replaced by the NUC.
+                first = resp.read1(65536)
+            except (OSError, http.client.HTTPException):
+                upstream.close()
                 if base == CFG["pc"]:
                     WATCH.mark_down()  # PC just went away: fall back to the NUC
                     continue
                 self.send_error(502, "Athena's brain (Ollama) isn't running on this machine")
                 return
+            if base == CFG["pc"] and is_chat and resp.status == 200 and not first:
+                upstream.close()  # the PC closed the reply without a word: use the NUC
+                WATCH.mark_down()
+                continue
             if base == CFG["pc"] and resp.status >= 500:
                 # The PC answered but its brain failed (e.g. graphics card out of memory
                 # while gaming): answer from the NUC instead of passing the error on.
@@ -333,15 +341,18 @@ class Handler(BaseHTTPRequestHandler):
                 upstream.close()
                 continue
             try:
-                tail = self._relay(resp)
+                tail = self._relay(resp, first)
+            except (OSError, http.client.HTTPException):
+                tail = b""  # broke after part of the reply was sent: nothing more we can do
             finally:
                 upstream.close()
             if is_chat and resp.status == 200:
                 _record_reply(tail, "PC" if base == CFG["pc"] else "NUC")
             return
 
-    def _relay(self, resp: http.client.HTTPResponse) -> bytes:
-        """Stream the response through; return its last bytes (the final JSON object)."""
+    def _relay(self, resp: http.client.HTTPResponse, first: bytes = b"") -> bytes:
+        """Stream the response through (starting with `first`, already read); return its
+        last bytes (the final JSON object)."""
         self.send_response(resp.status)
         for k, v in resp.getheaders():
             if k.lower() not in HOP_HEADERS:
@@ -350,7 +361,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         tail = b""
-        while chunk := resp.read1(65536):  # stream tokens through as they arrive
+        pending = [first] if first else []
+        while chunk := (pending.pop() if pending else resp.read1(65536)):  # tokens as they arrive
             self.wfile.write(f"{len(chunk):X}\r\n".encode() + chunk + b"\r\n")
             self.wfile.flush()
             tail = (tail + chunk)[-8192:]

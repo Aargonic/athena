@@ -162,6 +162,8 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now athena-router
 sudo systemctl enable athena-preload
+# Her server as a service too: back by itself within seconds after a crash (step E).
+sudo bash "$SRC/nuc-server-service.sh"
 sudo systemctl restart athena-preload &   # loading the brain takes a while; don't wait
 ok "Services installed: Athena starts by herself whenever the NUC powers on."
 

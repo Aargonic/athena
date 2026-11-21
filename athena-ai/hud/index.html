@@ -239,6 +239,7 @@ function caption(text) { $("captionText").textContent = text; }
 
 /* ---------------- server status ---------------- */
 let brainModel = "";
+let powerMode = null;   // false = the PC's brain is off and the NUC's slower one answers
 async function checkServer() {
   try {
     await keyReady;
@@ -251,6 +252,7 @@ async function checkServer() {
     if (BRAIN) {
       try {
         const b = await (await fetch(BRAIN + "/athena/brain", { signal: AbortSignal.timeout(4000) })).json();
+        powerMode = b.power_mode;
         // The brain that actually wrote the last reply (read from that reply); before the
         // first reply, the one the next reply will most likely use.
         if (b.last_reply && b.last_reply.model) label = "Brain " + b.last_reply.model + " · " + b.last_reply.where;
@@ -311,24 +313,55 @@ addEventListener("keydown", (e) => {
 async function ask(text) {
   text = text.trim(); if (!text) return;
   history.push({ role: "user", content: text });
-  setState("thinking"); caption("“" + text + "”");
+  setState("thinking");
+  // Say why it may take a while, instead of a silent wait (step E: the NUC alone took 2-4 min).
+  caption("“" + text + "”" + (powerMode === false ? "  ·  on the NUC's slower brain (the PC's is off); this can take a minute or two" : ""));
   let reply = "", meta = "";
-  try {
-    if (!brainModel) await checkServer();
-    const r = await fetch(API + "/v1/chat/completions", {
-      method: "POST", headers: authed({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ model: brainModel, messages: history.slice(-12), stream: false }),
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.statusText);
-    const m = j.choices?.[0]?.message || {};
-    reply = (m.content || "").trim() || "(No reply.)";
-    const tools = (m.tool_calls || []).map((t) => t.function?.name).filter(Boolean);
-    meta = [j.model, tools.length ? "used " + [...new Set(tools)].join(", ") : ""].filter(Boolean).join(" · ");
-  } catch (e) {
-    const online = await checkServer();
-    reply = online ? "Something went wrong on my side: " + e.message : "I can't reach my server right now. Start me with: athena hud";
-    setState("idle"); caption(reply); history.pop(); return;
+  // If the server can't be reached, the app's link repairs itself (athena_link.py): say so,
+  // wait for it (up to 30 s) and send the message again once, instead of giving up.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (!brainModel) await checkServer();
+      const r = await fetch(API + "/v1/chat/completions", {
+        method: "POST", headers: authed({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ model: brainModel, messages: history.slice(-12), stream: false }),
+        signal: AbortSignal.timeout(300000),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.statusText);
+      const m = j.choices?.[0]?.message || {};
+      reply = (m.content || "").trim() || "(No reply.)";
+      const tools = (m.tool_calls || []).map((t) => t.function?.name).filter(Boolean);
+      meta = [j.model, tools.length ? "used " + [...new Set(tools)].join(", ") : ""].filter(Boolean).join(" · ");
+      break;
+    } catch (e) {
+      if (e.name === "TimeoutError") {
+        reply = "That took over 5 minutes, so I stopped waiting. My brain may be busy (a game on the PC slows it down). Please try again.";
+        setState("idle"); caption(reply); history.pop(); return;
+      }
+      if (await checkServer()) {
+        if (attempt === 0 && /Internal Server Error|Bad Gateway|Service Unavailable|brain/i.test(e.message)) {
+          // Her brain didn't answer (e.g. the router restarting, back in seconds): retry once.
+          caption("My brain didn't answer. Trying again…");
+          await new Promise((res) => setTimeout(res, 10000));  // the router restarts in ~7 s
+          continue;
+        }
+        reply = "Something went wrong on my side: " + e.message;
+        setState("idle"); caption(reply); history.pop(); return;
+      }
+      if (attempt > 0) {
+        reply = "I still can't reach my server on the NUC. I'll keep reconnecting by myself; if this lasts, check the cable or whether the NUC is on.";
+        setState("idle"); caption(reply); history.pop(); return;
+      }
+      caption("Lost my link to the NUC. Reconnecting…");
+      let back = false;
+      for (let i = 0; i < 15 && !back; i++) { await new Promise((res) => setTimeout(res, 2000)); back = await checkServer(); }
+      if (!back) {
+        reply = "I can't reach my server on the NUC right now. I'm reconnecting by myself; ask me again in a minute. If it lasts, check the cable or whether the NUC is on.";
+        setState("idle"); caption(reply); history.pop(); return;
+      }
+      caption("Reconnected. Sending that again…");
+    }
   }
   history.push({ role: "assistant", content: reply });
   checkServer();   // refresh the Brain chip from the reply that just came back

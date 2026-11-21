@@ -124,7 +124,29 @@ def main() -> None:
     check("earlier message keeps its note (same prefix)", b5["messages"][3]["content"] == b4["messages"][3]["content"])
     check("no note without an earlier can't", r.CANT_NOTE not in b2["messages"][3]["content"])
 
-    # 5. Not OpenJarvis's prompt shape: left alone
+    # 5. The PC's brain dies mid-reply (step E): the NUC answers instead
+    import socket as _s
+
+    dying = _s.socket()
+    dying.bind(("127.0.0.1", 0))
+    dying.listen(5)
+
+    def hang_up():
+        while True:
+            c, _ = dying.accept()
+            c.recv(65536)
+            c.close()  # read the request, then vanish without a word
+
+    threading.Thread(target=hang_up, daemon=True).start()
+    r.CFG["pc"] = f"http://127.0.0.1:{dying.getsockname()[1]}"
+    r.WATCH._up, r.WATCH._checked = True, time.time()
+    n_nuc = len(nuc_seen)
+    chat(port, [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "still there?"}])
+    check("PC dies mid-reply: the NUC answers instead", len(nuc_seen) > n_nuc
+          and nuc_seen[-1]["messages"][-1]["content"].endswith("still there?"))
+    check("...and the PC is marked down", r.WATCH._up is False)
+
+    # 6. Not OpenJarvis's prompt shape: left alone
     d = {"messages": [{"role": "system", "content": "plain"}, {"role": "user", "content": "q"}]}
     check("prompt without a clock left alone", not r.cache_friendly(d) and d["messages"][1]["content"] == "q")
     print("ALL PASS" if not fails else f"{fails} FAILED")

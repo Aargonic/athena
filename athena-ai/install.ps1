@@ -41,7 +41,7 @@ if (Test-Path $cfgPath) {
 
 foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1",
                   "athena_library.py", "athena_brief.py", "athena_router.py", "athena_app.pyw",
-                  "athena_hands.py") { Install-File $name }
+                  "athena_hands.py", "athena_link.py") { Install-File $name }
 
 $cfg = Get-Content $cfgPath -Raw
 if ($keepModel) { $cfg = $cfg -replace '(?m)^(\s*default_model\s*=\s*)"[^"]+"', "`$1`"$keepModel`"" }
@@ -149,7 +149,7 @@ if (-not (Test-Path $serverKey)) {
 $startup = Join-Path ([Environment]::GetFolderPath("Startup")) "Athena Hands.lnk"
 $lnk = $shell.CreateShortcut($startup)
 $lnk.TargetPath = $pyw
-$lnk.Arguments = "`"$(Join-Path $dest 'athena_hands.py')`""
+$lnk.Arguments = "`"$(Join-Path $dest 'athena_hands.py')`" --supervise"   # restarted within seconds if it crashes
 $lnk.WorkingDirectory = $dest
 $lnk.Description = "Athena's hands (lets the NUC's Athena act on this PC, with your approval)"
 $lnk.Save()

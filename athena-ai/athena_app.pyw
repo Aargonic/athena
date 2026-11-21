@@ -34,6 +34,7 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"]
 
 children: list[subprocess.Popen] = []          # stopped when the window closes
+LINK = None                                    # athena_link.Link to the NUC, when used
 
 
 def listening(port: int) -> bool:
@@ -94,17 +95,16 @@ def connect_nuc(status) -> str | None:
         log(f"NUC: athena serve exit {r.returncode}: {r.stderr.decode(errors='replace')[-300:]}")
         return None
     # 8001 -> her server (needs the key); 8002 -> the router's status-only port (Brain chip).
-    for local, remote in ((8001, 8000), (8002, 11436)):
-        if listening(local):
-            continue
-        status("Connecting over the cable…")
-        children.append(subprocess.Popen(
-            SSH + ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
-                   "-L", f"{local}:127.0.0.1:{remote}", f"{NUC_USER}@{NUC}"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=NO_WINDOW))
-        if not wait_for(local, 15) and local == 8001:
-            return None
+    # The link reconnects by itself after a cable glitch or a NUC restart, and starts her
+    # server again if it crashed (athena_link.py; measured in tests/faults).
+    global LINK
+    status("Connecting over the cable…")
+    from athena_link import Link
+    LINK = Link(f"{NUC_USER}@{NUC}", [(8001, 8000), (8002, 11436)], log=log)
+    LINK.start()
+    if not wait_for(8001, 15):
+        return None
+    LINK.run_forever_in_thread()
     return "http://127.0.0.1:8001"
 
 
@@ -262,7 +262,8 @@ def main() -> None:
     window = webview.create_window("Athena", html=LOADING, width=1280, height=820,
                                    min_size=(720, 520), background_color="#0d0718", js_api=api)
     api.window = window
-    window.events.closed += lambda: [p.terminate() for p in children if p.poll() is None]
+    window.events.closed += lambda: ([p.terminate() for p in children if p.poll() is None],
+                                     LINK and LINK.stop())
     # A saved profile (not private mode) so the microphone permission and settings stick.
     webview.start(boot, window, private_mode=False, storage_path=str(HOME / "app-data"),
                   icon=str(ICON) if ICON.exists() else None)

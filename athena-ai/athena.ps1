@@ -190,7 +190,7 @@ switch ($Command.ToLower()) {
                 Remove-Item $off -ErrorAction SilentlyContinue
                 if (-not (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
                     $pyw = Join-Path $srcDir ".venv\Scripts\pythonw.exe"
-                    Start-Process $pyw -ArgumentList "`"$(Join-Path $home_ 'athena_hands.py')`""
+                    Start-Process $pyw -ArgumentList "`"$(Join-Path $home_ 'athena_hands.py')`" --supervise"
                 }
                 Write-Host "Athena's hands are ON (changes still need your approval in a pop-up)." -ForegroundColor Cyan
             }

@@ -16,7 +16,7 @@ The probe prints a line every few seconds, with the exact message the app would 
 |---|---|---|---|
 | **cable** | Unplug the network cable between the PC and the NUC | 60 s: plug it back in | back within 2 min of plugging in; a clear message meanwhile |
 | **nuc_power** | First set the NUC's BIOS to *After Power Failure → Power On* (also owed in step A). Then pull the NUC's power plug | 30 s: plug it back in | back within 2 min of the NUC finishing booting |
-| **wifi** | On the NUC: `sudo ip link set wlo1 down` (Athena's internet: web search, cloud AIs) | 120 s: `sudo ip link set wlo1 up` | chat keeps working (local); web-dependent tools say so plainly |
+| **wifi** | From the PC: `ssh -t athena@192.168.50.2 "sudo systemd-run --unit=athena-wifi-test sh -c 'ip link set wlo1 down; sleep 120; ip link set wlo1 up'"` (Athena's internet: web search, cloud AIs). It switches the Wi-Fi back on by itself after 120 s, even if the window is closed | by itself | chat keeps working (local); web-dependent tools say so plainly |
 | **game** | Start a game (e.g. Aniimo) while the probe runs, play 5 minutes | quit the game | replies keep coming, or a clear "slower brain" message |
 
 The Wi-Fi interface name may differ: check with `ip -br link` on the NUC.

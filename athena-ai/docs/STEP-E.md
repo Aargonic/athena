@@ -100,10 +100,31 @@ probe and systemd's restart count (`systemctl show athena-server -p NRestarts`) 
 saw a failure and never restarted the PC's Ollama. It now restarts it after the two PC-brain
 faults.
 
+## Network faults (24 Nov)
+`nuc-fault-tests.sh` (installed once with your password) adds two fixed root-owned tests and a
+sudo rule that lets the athena account run exactly those two, with no arguments, without a
+password; `--remove` takes them away.
+- **`athena-wifi-test`:** Wi-Fi off for 120 s.
+- **`athena-cable-test`:** the NUC's cable port off for 60 s.
+
+Each runs as a systemd job and switches the network back on by itself, even when the SSH session
+that started it drops. So Claude can run these two with the probe watching.
+
+| Fault | Chat during it | Back by itself? | What you'd see | Kuma's record |
+|---|---|---|---|---|
+| **Wi-Fi off** 2 min | **kept working**: 69/69 probe chats ok | yes, internet back 2 s after the Wi-Fi | nothing; a web question got *"I can't pull live headlines… want me to try again in a minute?"* (no made-up answer) | Internet down 16:07:42, up 16:09:42 (it checks once a minute) |
+| **Cable port off** 60 s (software; NUC side) | lost, as expected | yes, **11 s** after the port came back (76 s in all) | "Lost my link to the NUC. Reconnecting…", then after 30 s: "I can't reach my server on the NUC right now… check the cable or whether the NUC is on." | PC brain down 16:12:24, up 16:13:24 |
+
+**Notes:**
+- After the Wi-Fi came back, the router gave the NUC a new local address. Nothing depends on it.
+- The software cable test switches off only the NUC's side. Pulling the real cable also tests the
+  plug and the PC's side, so one real unplug is still worth doing.
+- Logs: `tests/faults/results/manual-wifi.log` and `manual-cable-soft.log` (git-ignored).
+
 ## Still to do
-- **The faults that need your hands** (`tests/faults/FAULTS.md`): cable unplugged, NUC power
-  cut (after the BIOS "Power On" setting), Wi-Fi down, and a game on the PC. Each runs with
-  the probe watching.
+- **The faults that need your hands** (`tests/faults/FAULTS.md`): a game on the PC, the NUC
+  power cut (after the BIOS "Power On" setting), and optionally one real cable unplug. Each
+  runs with the probe watching. Wi-Fi and the software cable test are done (above).
 - **A slow takeover after a mid-reply failure:** the NUC first finishes the reply the PC
   dropped. Cancelling that abandoned reply would make the next answer come sooner.
 - **Alerts from Kuma:** it records outages but doesn't tell anyone yet. ntfy to your phone

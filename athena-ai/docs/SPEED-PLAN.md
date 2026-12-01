@@ -1,0 +1,100 @@
+# Making Athena quicker and smoother: the plan, measured
+
+Two questions, in this order:
+1. **What makes her quicker on the hardware you have?** Measured on a week of real use, changed
+   one thing at a time, kept only if it's faster *and* the eval holds.
+2. **Only if that isn't enough: what to buy.** Decided against targets you set, priced over 3
+   years in rand, and tested against the prediction inside the shop's return window.
+
+## The rules
+- **Week 1 (2–9 Dec): measure, change nothing in the live setup.** Use Athena normally,
+  including from your phone (docs/PHONE-ACCESS.md). `bench/usage_baseline.py` turns the logs
+  into the baseline; it runs by itself on 9 Dec at 09:00 (scheduled task
+  *athena-usage-baseline-week1*, while the Claude app is open).
+- **My tests stay out of the baseline.** `trace_request.py` marks its own runs in
+  `bench/results/test_windows.jsonl`; lab tests go to the engines directly, not her server.
+- **Week 2 onward: one change at a time.** Before/after runs alternate (A, B, A, B), several of
+  each, and the eval (`evals/run.ps1 -ViaRouter`, scored by `evals/compare_runs.js`) must stay at
+  95% or better. A change that's faster but dumber is reverted.
+- **Lab safety:** never stop processes by name. On 1 Dec, stopping "llama-server" after a test
+  also stopped Ollama's own engine (same file name, in Ollama's folder). Ollama recovered by
+  itself with one reload, but tests now stop only the process they started.
+
+## Week 0: what the logs already show (18 Nov – 1 Dec, mostly my tests)
+From `bench/usage_baseline.py --since 2026-11-18` (280 requests, before the test marking existed,
+so this is a rough picture, not the baseline):
+
+| kind | brain | n | p50 s | p95 s | max s | brain calls (median) |
+|---|---|---|---|---|---|---|
+| chat | PC | 212 | 0.2 | 69.2 | 210.5 | 2 |
+| chat | NUC | 10 | 6.6 | 905.4 | 905.4 | 2 |
+| tool | PC | 18 | 20.9 | 582.4 | 582.4 | 4 |
+| PC action | PC | 40 | 4.2 | 240.3 | 370.9 | 4 |
+
+- The typical wait is fine; **the slow tail is the problem** (p95 of 69 s for a plain chat).
+  Causes seen so far: reloading a brain after it has been idle (75 s on 1 Dec), a game on the
+  PC (85 s per new prompt, seen 21 Nov), and the NUC's old 9b before the RAM upgrade.
+- **A PC action takes 4 brain calls** (median), not the 2 I'd assumed, so tool handling is worth
+  a closer look.
+- You use her mostly **18:00–21:00**.
+
+## Lab results (1 Dec, nothing live changed)
+**llama.cpp vs Ollama for the 35b on the PC** (RTX 4070 Ti SUPER 16 GB, RAM still at 2133):
+
+| engine and split | write words/s | read tokens/s |
+|---|---|---|
+| Ollama 0.40.18 (its own split, 63% on the card) | **51.1** | **845** |
+| llama.cpp b12499, all layers on the card, experts of 14 layers in RAM | 53.6 | 422 |
+| llama.cpp, experts of 12 layers in RAM (16k context) | 28.8 | 135 |
+| llama.cpp, Ollama-style layer split (26–30 layers on the card)* | 24–29 | 530–670 |
+
+\* from `llama-bench`, 512-token prompt; the rest use the same test as `decode_bench.py`.
+Files: `bench/results/decode_pc_llamacpp.jsonl`, `decode_pc_ollama_today.jsonl`,
+`llamacpp_moe_pc.md`; tool `bench/llamacpp_bench.py`.
+
+**Verdict: stay on Ollama.** llama.cpp's expert offload only matches Ollama for writing (+5%,
+within run-to-run spread) and reads new prompts at half the speed. With 12 layers of experts in
+RAM the card ran out of room for the 16k context and slowed sharply. Ollama already splits this
+model well. Also note Ollama itself measured 45.2 on 25 Nov and 51.1 today: single runs vary,
+which is why week 2 alternates A/B runs.
+
+## Candidates for week 2, ranked by expected effect on the slow tail
+| # | Change | Evidence | Needs you? |
+|---|---|---|---|
+| 1 | **Keep the PC's brain loaded while the PC is on** (today it unloads after 30 min idle), and let it go when a game starts | 75 s reload on 1 Dec; you use her in evening bursts | no; I'll propose the exact setting first |
+| 2 | **D.O.C.P. on** (RAM at 3200, not 2133; checked again 1 Dec) | 37% of the 35b runs from this RAM; predicted 51 → ~60 words/s | **yes**: BIOS, *Ai Tweaker → Ai Overclock Tuner → D.O.C.P.* |
+| 3 | **Fewer brain calls per PC action** (median 4) | week-0 table | no |
+| 4 | **A PowerShell that stays open in hands** (~2 s per PC action today) | trace of 25 Nov | no |
+| 5 | **Shorter instructions** (~4,400 tokens; ~100 s to read cold on the NUC) | eval run on 1 Dec | no; eval guards it |
+| 6 | **NUC RAM speed check** (9b came in under prediction) | bench of 1 Dec | **yes**: one sudo command, `sudo dmidecode -t memory \| grep -i speed` |
+| 7 | **Clock sync** (NUC 1.26 s ahead) | every trace | **yes**: sudo, `chrony` |
+| — | llama.cpp expert offload | tested above: no gain | dropped |
+| — | Draft-model speed-up (2b drafting for the 35b) | not tested; the 35b only works ~3B weights per word already, so the expected gain is small | later, if at all |
+
+## Targets (draft: confirm or change them)
+| What you wait for | Target |
+|---|---|
+| Plain chat, PC on | p95 ≤ 3 s |
+| PC action | p95 ≤ 8 s |
+| Any request, PC off (NUC's 35b) | p95 ≤ 30 s |
+| Waiting for a brain to load | never more than once a day |
+| Eval | ≥ 95% |
+
+## Question 2: if week 2 still misses the targets
+Only then, and only for the targets missed:
+1. **Check it's really hardware.** If the misses are reloads, tools or prompt length, buying
+   won't fix them.
+2. **Measure power** with a plug-in meter: the PC idle and answering, the NUC idle and answering.
+   You'll also need your electricity rate per kWh from your bill.
+3. **Cost each option over 3 years in rand:** price + electricity + a UPS for load-shedding,
+   minus resale of parts replaced. Options: a second graphics card (the B550-PLUS second slot is
+   PCIe 3.0 ×4), a bigger card, a Ryzen AI Max+ 395 box, a Mac mini, or a cloud brain
+   (cheapest to start, but your words leave the house).
+4. **Predict each option's speed** with the measured rule (memory bandwidth ÷ size per word; it
+   predicted the NUC's 35b at 11–14 words/s and it measured 12.9), and check against llama.cpp
+   community benchmarks.
+5. **Live South African prices** (Evetech, Wootware, Takealot; Bob Shop *sold* listings), and
+   the motherboard and power-supply manuals for fit.
+6. **Buy from a shop with a return window**, and before it closes run `decode_bench.py`, the
+   eval, `trace_request.py` and the power meter. Keep it only if it lands within ~15% of the
+   prediction.

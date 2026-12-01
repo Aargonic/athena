@@ -65,7 +65,11 @@ def ask(question: str) -> tuple[float, float, str]:
         "Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
     t0 = time.time()
     out = json.loads(urllib.request.urlopen(req, timeout=600).read())
-    return t0, time.time(), out["choices"][0]["message"]["content"]
+    t1 = time.time()
+    # Mark this as a test, so bench/usage_baseline.py leaves it out of real use.
+    with (Path(__file__).resolve().parent / "results" / "test_windows.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"start": t0 - 2, "end": t1 + 2, "by": "trace_request"}) + "\n")
+    return t0, t1, out["choices"][0]["message"]["content"]
 
 
 def ollama_calls(t0: float, t1: float) -> list[dict]:

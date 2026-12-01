@@ -1,0 +1,1 @@
+{"model": "qwen3.5:35b-a3b", "runs": 3, "read_tps": 844.9, "write_tps": 51.1, "prompt_tokens": 328, "loaded_gb": 22.0, "on_gpu_pct": 63}

@@ -1,0 +1,2 @@
+{"engine": "llama.cpp b12499", "config": "ngl 99, n-cpu-moe 12, fa, q8 cache, 16k", "runs": 3, "read_tps": 134.6, "write_tps": 28.8, "prompt_tokens": 317}
+{"engine": "llama.cpp b12499", "config": "ngl 99, n-cpu-moe 14, fa, q8 cache, 16k", "runs": 3, "read_tps": 421.5, "write_tps": 53.6, "prompt_tokens": 317}

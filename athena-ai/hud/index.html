@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Athena</title>
 <link rel="icon" href="athena-mark.png">
+<link rel="manifest" href="manifest.webmanifest"><!-- served by the phone gateway; makes "Add to Home screen" an app -->
+<meta name="theme-color" content="#0d0817">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -128,6 +130,14 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 .round.rec { background: #c03a5a; border-color: #ff9fb3; }
 .round svg { width: 18px; height: 18px; }
 #hint { position: fixed; z-index: 6; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--silver-dim); letter-spacing: 0.08em; }
+/* Phone width: chips wrap under the name instead of running off the edge; the keyboard tips go. */
+@media (max-width: 640px) {
+  header { flex-direction: column; align-items: flex-start; gap: 10px;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
+  .brand .mark { height: 40px; }
+  .chips { flex-wrap: wrap; gap: 6px; }
+  #hint { display: none; }
+}
 </style>
 </head>
 <body>
@@ -183,13 +193,18 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 // ?api= picks which Athena to talk to; `athena hud` passes the NUC's (an SSH tunnel on
 // 127.0.0.1:8001) when the NUC is reachable. Only local addresses are accepted.
 const PARAMS = new URLSearchParams(location.search);
-const API = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("api") || "") ? PARAMS.get("api") : "http://127.0.0.1:8000";
-const WHERE = PARAMS.get("where") === "nuc" ? "NUC" : "";
+// On the phone: served by the NUC's phone gateway (athena_phone.py) over Tailscale HTTPS. The
+// gateway talks to her server itself and adds the key there, so the phone never holds it.
+const PHONE = PARAMS.get("via") === "phone" && location.protocol === "https:" && location.hostname.endsWith(".ts.net");
+const API = PHONE ? location.origin
+  : /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("api") || "") ? PARAMS.get("api") : "http://127.0.0.1:8000";
+const WHERE = PHONE || PARAMS.get("where") === "nuc" ? "NUC" : "";
 // Athena's server key. From the Athena app's in-memory bridge, or (athena hud in a browser)
 // from the URL fragment, which browsers never send to a server; it's wiped at once. It is
 // never in a web file, so other programs on the PC can't fetch it over 127.0.0.1.
 let KEY = "";
 const keyReady = (async () => {
+  if (PHONE) return;  // the gateway adds it
   const m = location.hash.match(/key=([^&]+)/);
   if (m) { KEY = decodeURIComponent(m[1]); history.replaceState(null, "", location.pathname + location.search); return; }
   for (let i = 0; i < 50 && !(window.pywebview && window.pywebview.api && window.pywebview.api.server_key); i++)
@@ -198,7 +213,8 @@ const keyReady = (async () => {
 })();
 function authed(extra = {}) { return KEY ? { ...extra, Authorization: "Bearer " + KEY } : extra; }
 // The NUC's brain router (tunnelled), which knows whether the PC's brain or the NUC's answers.
-const BRAIN = /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("brain") || "") ? PARAMS.get("brain") : "";
+const BRAIN = PHONE ? location.origin + "/brain"
+  : /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("brain") || "") ? PARAMS.get("brain") : "";
 const $ = (id) => document.getElementById(id);
 const core = $("core");
 let history = [];

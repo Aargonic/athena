@@ -25,6 +25,25 @@ flowchart LR
 4. In the Tailscale admin page, turn off **key expiry** for the NUC, so it doesn't drop off the
    network after 180 days.
 
+## The Android app
+`android/` is a native Android app (not a web page): chat bubbles, voice in and out, the
+status and Brain chips, Voice on/off and New chat, in her colours. The conversation is kept on the
+phone between launches (last 60 messages; New chat clears it). It uses the same gateway and the
+same five calls as the page, so the phone still never holds her key, and it only works while
+the phone's Tailscale is on.
+
+- **Build** (no downloads; uses the Android SDK, Gradle 8.7 and plugins already on the PC):
+  put `sdk.dir=C:/Users/sempa/AppData/Local/Android/Sdk` and `athena.url=https://athena.<your tailnet>.ts.net`
+  in `android/local.properties` (not in git), then from `android/`:
+  `& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\<id>\gradle-8.7\bin\gradle.bat" --offline assembleDebug`.
+  The app is `android/app/build/outputs/apk/debug/app-debug.apk`.
+- **Install:** send it to the phone with Tailscale (`tailscale file cp <apk> shadow-1:`), open
+  it from the Tailscale notification or Downloads, and allow "install unknown apps" for that one
+  app when Android asks.
+- **Change the address:** long-press **ATHENA** at the top.
+- **Updates** must be built on this PC: Android only accepts an update signed with the same
+  key (this PC's `~/.android/debug.keystore`).
+
 ## What it can and can't do
 - **Can:** chat, voice (the phone's mic works because the page is HTTPS), PC actions when the PC
   is on (the NUC reaches the PC's hands over the cable, with or without the PC app open), and

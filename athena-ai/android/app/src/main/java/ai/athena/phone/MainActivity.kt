@@ -1,0 +1,559 @@
+package ai.athena.phone
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/**
+ * Athena on the phone, as a native app. It talks to the NUC's phone gateway (athena_phone.py)
+ * over Tailscale, the same way the web page did: the gateway checks who you are from Tailscale
+ * and adds her server key itself, so this app never holds the key.
+ *
+ * The calls it makes are the four the gateway allows (/v1/info, chat, speak, listen) plus the
+ * Brain chip's status (/brain/athena/brain).
+ */
+class MainActivity : Activity() {
+
+    // Her colours, from the desktop interface.
+    private val bg = Color.parseColor("#0D0817")
+    private val panel = Color.parseColor("#1A1029")
+    private val line = Color.parseColor("#3A2A55")
+    private val violet = Color.parseColor("#9B7BFF")
+    private val ink = Color.parseColor("#EFE9FF")
+    private val dim = Color.parseColor("#A99BC8")
+    private val green = Color.parseColor("#4ADE80")
+    private val red = Color.parseColor("#F87171")
+
+    private val io = Executors.newFixedThreadPool(3)
+    private val ui = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("athena", Context.MODE_PRIVATE) }
+
+    private lateinit var transcript: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var input: EditText
+    private lateinit var sendBtn: Button
+    private lateinit var micBtn: Button
+    private lateinit var voiceBtn: Button
+    private lateinit var statusDot: View
+    private lateinit var statusText: TextView
+    private lateinit var brainChip: TextView
+
+    private val history = mutableListOf<JSONObject>()   // {role, content}, kept between launches
+    private var brainModel = ""
+    private var powerMode: Boolean? = null
+    private var busy = false
+    private var voiceOn = true
+    private var recorder: MediaRecorder? = null
+    private var recording: File? = null
+    private var player: MediaPlayer? = null
+
+    private val base: String
+        get() = (prefs.getString("url", null) ?: BuildConfig.ATHENA_URL).trimEnd('/')
+
+    private val poll = object : Runnable {
+        override fun run() { checkServer(); ui.postDelayed(this, 15_000) }
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        voiceOn = prefs.getBoolean("voice", true)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+
+        // Header: mark, name, status, Brain chip, voice and new chat.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(10))
+        }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val mark = ImageView(this).apply {
+            setImageBitmap(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        }
+        val title = TextView(this).apply {
+            this.text = "ATHENA"
+            setTextColor(ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            letterSpacing = 0.25f
+            setPadding(dp(12), 0, 0, 0)
+            setOnLongClickListener { askForAddress(); true }
+        }
+        titleRow.addView(mark)
+        titleRow.addView(title)
+        header.addView(titleRow)
+
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val statusChip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pill(panel, line)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+        }
+        statusDot = View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dim) }
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(6) }
+        }
+        statusText = small("Connecting…")
+        statusChip.addView(statusDot)
+        statusChip.addView(statusText)
+        brainChip = small("Brain …").apply {
+            background = pill(panel, line)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        chips.addView(statusChip)
+        chips.addView(brainChip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        header.addView(chips)
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        voiceBtn = chipButton(if (voiceOn) "Voice on" else "Voice off") {
+            voiceOn = !voiceOn
+            prefs.edit().putBoolean("voice", voiceOn).apply()
+            voiceBtn.text = if (voiceOn) "Voice on" else "Voice off"
+            if (!voiceOn) stopSpeaking()
+        }
+        val newChat = chipButton("New chat") {
+            history.clear(); saveHistory(); transcript.removeAllViews(); stopSpeaking()
+            note("New chat. What can I do for you?")
+        }
+        actions.addView(voiceBtn)
+        actions.addView(newChat, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+        header.addView(actions)
+        root.addView(header)
+        root.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+
+        // The conversation.
+        transcript = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        scroll = ScrollView(this).apply { addView(transcript); isFillViewport = true }
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Input bar: text, mic, send.
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+        }
+        input = EditText(this).apply {
+            hint = "Ask Athena anything…"
+            setHintTextColor(dim)
+            setTextColor(ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            background = pill(panel, line, 24f)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            maxLines = 5
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setRawInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+            setOnEditorActionListener { _, id, _ ->
+                if (id == EditorInfo.IME_ACTION_SEND || id == EditorInfo.IME_NULL) { sendTyped(); true } else false
+            }
+        }
+        micBtn = roundButton("🎤") { toggleMic() }
+        sendBtn = roundButton("➤") { sendTyped() }
+        bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(micBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+        bar.addView(sendBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+        root.addView(bar)
+
+        setContentView(root)
+
+        loadHistory()
+        if (history.isEmpty()) note("Good to see you. Type below, or tap the mic to talk.")
+        if (base.isEmpty()) askForAddress()
+    }
+
+    override fun onResume() { super.onResume(); ui.post(poll) }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(poll) }
+    override fun onDestroy() {
+        super.onDestroy()
+        stopSpeaking()
+        recorder?.release()
+        io.shutdownNow()
+    }
+
+    // ------------------------------------------------------------------ messages on screen
+
+    private fun bubble(content: String, mine: Boolean, meta: String = ""): TextView {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = if (mine) Gravity.END else Gravity.START
+        }
+        val tv = TextView(this).apply {
+            this.text = plain(content)
+            setTextColor(ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setLineSpacing(0f, 1.15f)
+            setTextIsSelectable(true)
+            background = pill(if (mine) Color.parseColor("#2C1D4D") else panel, if (mine) violet else line, 16f)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        box.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            if (mine) leftMargin = dp(48) else rightMargin = dp(48)
+        })
+        if (meta.isNotEmpty()) box.addView(small(meta).apply { setPadding(dp(6), dp(3), dp(6), 0) })
+        transcript.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        scrollDown()
+        return tv
+    }
+
+    private fun note(content: String) {
+        transcript.addView(small(content).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(12))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        scrollDown()
+    }
+
+    private fun scrollDown() = scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+
+    // Light clean-up of her markdown for a plain text bubble.
+    private fun plain(s: String) = s.replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
+        .replace(Regex("```\\w*\\n?"), "").replace("`", "")
+        .replace(Regex("(?m)^#{1,6}\\s+"), "").replace(Regex("(?m)^\\s*[-*]\\s+"), "• ")
+
+    // ------------------------------------------------------------------ talking to her
+
+    private fun sendTyped() {
+        val t = input.text.toString().trim()
+        if (t.isEmpty() || busy) return
+        input.setText("")
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        ask(t)
+    }
+
+    private fun ask(t: String) {
+        if (base.isEmpty()) { askForAddress(); return }
+        busy = true
+        setBusy(true)
+        stopSpeaking()
+        bubble(t, mine = true)
+        history.add(JSONObject().put("role", "user").put("content", t))
+        saveHistory()
+        val waiting = bubble(if (powerMode == false) "Thinking… (on the NUC's brain, the PC is off: this can take a minute)" else "Thinking…", mine = false)
+        waiting.setTextColor(dim)
+
+        io.execute {
+            var reply: String
+            var meta = ""
+            try {
+                if (brainModel.isEmpty()) fetchInfo()
+                val msgs = JSONArray()
+                history.takeLast(12).forEach { msgs.put(it) }
+                val body = JSONObject().put("model", brainModel).put("messages", msgs).put("stream", false)
+                val (code, bytes) = http("POST", "/v1/chat/completions", body.toString().toByteArray(), "application/json", 300_000)
+                val j = JSONObject(String(bytes))
+                if (code != 200) throw IOException(j.optString("detail", "error $code"))
+                val m = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+                reply = m.optString("content", "").trim().ifEmpty { "(No reply.)" }
+                val tools = mutableSetOf<String>()
+                m.optJSONArray("tool_calls")?.let { arr ->
+                    for (i in 0 until arr.length()) arr.getJSONObject(i).optJSONObject("function")?.optString("name")?.let { if (it.isNotEmpty()) tools.add(it) }
+                }
+                meta = listOf(j.optString("model"), if (tools.isEmpty()) "" else "used " + tools.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
+                history.add(JSONObject().put("role", "assistant").put("content", reply))
+                saveHistory()
+            } catch (e: java.net.SocketTimeoutException) {
+                reply = "That took over 5 minutes, so I stopped waiting. My brain may be busy (a game on the PC slows it down). Please try again."
+                history.removeAt(history.size - 1); saveHistory()
+            } catch (e: IOException) {
+                reply = "I can't reach my server. Check that Tailscale is on on this phone, and that the NUC is on. (${e.message})"
+                history.removeAt(history.size - 1); saveHistory()
+            } catch (e: Exception) {
+                reply = "Something went wrong on my side: ${e.message}"
+                history.removeAt(history.size - 1); saveHistory()
+            }
+            ui.post {
+                (waiting.parent as? View)?.let { transcript.removeView(it) }
+                bubble(reply, mine = false, meta = meta)
+                busy = false
+                setBusy(false)
+                checkServer()
+                if (voiceOn && meta.isNotEmpty()) speak(reply)
+            }
+        }
+    }
+
+    private fun setBusy(b: Boolean) {
+        sendBtn.isEnabled = !b; micBtn.isEnabled = !b
+        sendBtn.alpha = if (b) 0.4f else 1f; micBtn.alpha = if (b) 0.4f else 1f
+    }
+
+    // ------------------------------------------------------------------ status and Brain chip
+
+    private fun fetchInfo() {
+        val (code, bytes) = http("GET", "/v1/info", null, null, 6_000)
+        if (code != 200) throw IOException("server answered $code")
+        brainModel = JSONObject(String(bytes)).optString("model", brainModel)
+    }
+
+    private fun checkServer() {
+        if (base.isEmpty()) return
+        io.execute {
+            var online = false
+            var label = ""
+            try {
+                fetchInfo()
+                online = true
+                label = if (brainModel.isNotEmpty()) "Brain $brainModel" else ""
+                try {
+                    val (_, bytes) = http("GET", "/brain/athena/brain", null, null, 6_000)
+                    val b = JSONObject(String(bytes))
+                    powerMode = if (b.has("power_mode")) b.optBoolean("power_mode") else null
+                    val last = b.optJSONObject("last_reply")
+                    label = if (last != null && last.optString("model").isNotEmpty()) "Brain ${last.optString("model")} · ${last.optString("where")}"
+                    else if (b.optString("model").isNotEmpty()) "Brain ${b.optString("model")} · ${b.optString("where")} (next)" else label
+                } catch (_: Exception) { /* router status unavailable: keep the server's own default */ }
+            } catch (_: Exception) { }
+            ui.post {
+                (statusDot.background as GradientDrawable).setColor(if (online) green else red)
+                statusText.text = if (online) "Online · NUC" else "Offline"
+                if (label.isNotEmpty()) brainChip.text = label
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ her voice
+
+    private fun speak(reply: String) {
+        val clean = reply.replace(Regex("```[\\s\\S]*?```"), " I've put the code on screen. ")
+            .replace(Regex("[*_#`>|\\[\\]]"), "").take(3000)
+        io.execute {
+            try {
+                val (code, bytes) = http("POST", "/v1/speech/synthesize", JSONObject().put("text", clean).toString().toByteArray(), "application/json", 120_000)
+                if (code != 200) return@execute
+                val f = File(cacheDir, "reply.wav").apply { writeBytes(bytes) }
+                ui.post {
+                    if (!voiceOn) return@post
+                    stopSpeaking()
+                    player = MediaPlayer().apply {
+                        setDataSource(f.path)
+                        setOnCompletionListener { stopSpeaking() }
+                        prepare(); start()
+                    }
+                }
+            } catch (_: Exception) { /* no voice this time; the text is on screen */ }
+        }
+    }
+
+    private fun stopSpeaking() {
+        player?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        player = null
+    }
+
+    // ------------------------------------------------------------------ listening
+
+    private fun toggleMic() {
+        if (recorder != null) { stopRecording(); return }
+        if (busy) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            return
+        }
+        stopSpeaking()
+        val f = File(cacheDir, "speech.m4a")
+        try {
+            recorder = MediaRecorder(this).apply {
+                setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(16_000)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(64_000)
+                setOutputFile(f.path)
+                prepare(); start()
+            }
+            recording = f
+            micBtn.text = "■"
+            micBtn.background = circle(red)
+            note("Listening… tap ■ when you're done.")
+        } catch (e: Exception) {
+            recorder?.release(); recorder = null
+            note("I can't use the microphone: ${e.message}")
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) toggleMic()
+        else note("I need the microphone permission to listen. You can still type.")
+    }
+
+    private fun stopRecording() {
+        val r = recorder ?: return
+        recorder = null
+        micBtn.text = "🎤"
+        micBtn.background = circle(panel, line)
+        try { r.stop() } catch (_: Exception) { r.release(); note("That was too short. Tap the mic and speak."); return }
+        r.release()
+        val f = recording ?: return
+        note("Transcribing…")
+        io.execute {
+            val said = try {
+                val boundary = "athena" + System.nanoTime()
+                val out = ByteArrayOutputStream()
+                out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".toByteArray())
+                out.write(f.readBytes())
+                out.write("\r\n--$boundary--\r\n".toByteArray())
+                val (code, bytes) = http("POST", "/v1/speech/transcribe", out.toByteArray(), "multipart/form-data; boundary=$boundary", 120_000)
+                if (code == 200) JSONObject(String(bytes)).optString("text").trim() else ""
+            } catch (_: Exception) { null }
+            ui.post {
+                when {
+                    said == null -> note("I can't reach my server to listen. Is Tailscale on?")
+                    said.isEmpty() -> note("I didn't catch that.")
+                    else -> ask(said)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ plumbing
+
+    private fun http(method: String, path: String, body: ByteArray?, type: String?, timeoutMs: Int): Pair<Int, ByteArray> {
+        val c = URL(base + path).openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 10_000
+        c.readTimeout = timeoutMs
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", type)
+            c.setFixedLengthStreamingMode(body.size)
+            c.outputStream.use { it.write(body) }
+        }
+        val code = c.responseCode
+        val bytes = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+        c.disconnect()
+        return code to bytes
+    }
+
+    private fun loadHistory() {
+        try {
+            val arr = JSONArray(prefs.getString("history", "[]"))
+            for (i in 0 until arr.length()) {
+                val m = arr.getJSONObject(i)
+                history.add(m)
+                bubble(m.optString("content"), mine = m.optString("role") == "user")
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun saveHistory() {
+        val arr = JSONArray()
+        history.takeLast(60).forEach { arr.put(it) }
+        prefs.edit().putString("history", arr.toString()).apply()
+    }
+
+    private fun askForAddress() {
+        val field = EditText(this).apply {
+            setText(base.ifEmpty { "https://" })
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Athena's address")
+            .setMessage("Her address on your Tailscale network, like https://athena.<your tailnet>.ts.net")
+            .setView(field)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putString("url", field.text.toString().trim().trimEnd('/')).apply()
+                brainModel = ""
+                checkServer()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun small(s: String) = TextView(this).apply {
+        text = s
+        setTextColor(dim)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+    }
+
+    private fun pill(fill: Int, stroke: Int, radiusDp: Float = 999f) = GradientDrawable().apply {
+        setColor(fill)
+        setStroke(dp(1), stroke)
+        cornerRadius = radiusDp * resources.displayMetrics.density
+    }
+
+    private fun circle(fill: Int, stroke: Int? = null) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(fill)
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun chipButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(ink)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        background = pill(panel, line)
+        minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        stateListAnimator = null
+        setOnClickListener { onClick() }
+    }
+
+    private fun roundButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setTextColor(ink)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        background = circle(panel, line)
+        setPadding(0, 0, 0, 0)
+        minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+        stateListAnimator = null
+        setOnClickListener { onClick() }
+    }
+}

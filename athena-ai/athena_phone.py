@@ -125,7 +125,7 @@ class Gateway(BaseHTTPRequestHandler):
                 except OSError:
                     pass
         finally:
-            log(json.dumps({"at": round(t0, 3), "who": who.split("@")[0], "method": method, "path": path,
+            log(json.dumps({"at": round(t0, 3), "who": who.split("@")[0], "via": "app" if (self.headers.get("User-Agent") or "").startswith("Dalvik/") else "web", "method": method, "path": path,
                             "status": status, "seconds": round(time.time() - t0, 3)}))
 
     def _forward(self, target: tuple[str, int], method: str, path: str, body: bytes | None,

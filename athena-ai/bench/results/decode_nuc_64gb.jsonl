@@ -1,2 +1,3 @@
 {"model": "qwen3.5:9b", "runs": 3, "read_tps": 22.1, "write_tps": 6.4, "prompt_tokens": 328, "loaded_gb": 6.5, "on_gpu_pct": 0}
 {"model": "qwen3.5:2b", "runs": 3, "read_tps": 67.5, "write_tps": 15.9, "prompt_tokens": 328, "loaded_gb": 2.5, "on_gpu_pct": 0}
+{"model": "qwen3.5:35b-a3b", "runs": 3, "read_tps": 45.2, "write_tps": 12.9, "prompt_tokens": 328, "loaded_gb": 21.8, "on_gpu_pct": 0}

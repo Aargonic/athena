@@ -65,7 +65,25 @@ not by memory.
      now show in `edac`. Writing: 9b **4.0 → 6.4** words/s (+60%), 2b **10.2 → 15.9** (+56%).
      Reading didn't change (9b 22.1, 2b 67.5 tokens/s), as predicted. The 9b came in under the
      7–8 prediction; the sticks' running speed (`sudo dmidecode -t memory`) is the first thing to
-     check. The 35b on the NUC is still untested (it isn't on the NUC yet).
+     check.
+   - **The 35b on the NUC (1 Dec, copied from the PC):** writes **12.9** words/s (prediction
+     11–14) and reads **45** tokens/s. The reading prediction (about 14) was wrong: only ~3B
+     of its weights work per token, so it reads twice as fast as the 9b (22). On the NUC the
+     35b now beats the 9b on both speeds.
+   - **Eval on the NUC's 35b** (43 cases × 3 through the real router, NUC settings,
+     `evals/router_local.py` with `ATHENA_EVAL_UPSTREAM`; scored by `evals/compare_runs.js`):
+
+     | | 35b on the PC | 35b on the NUC | 9b on the PC |
+     |---|---|---|---|
+     | all | 97% (125/129) | 95% (123/129) | 95% (114/120, 9 undecided) |
+     | pc / args / tools | 92 / 92 / 97% | 96 / 100 / 100% | 83 / 100 / 97% |
+     | seconds per answer, median / p90 / max | 1.1 / 2.1 / 71 | 6.8 / 14.2 / 135 | 0.7 / 1.7 / 24 |
+
+     Same model, so the quality matches within a couple of tries. Four of the six NUC misses
+     were one private case where she checked her capabilities first instead of acting, three
+     times over: cautious, not harmful. The 135 s is the first question, reading her full
+     ~4,400-token instructions cold; the router's warm-up while the PC answers is what hides it.
+
    - At the same time the NUC moved to a 1 TB WD Blue SN5100 (copied with `nuc-clone-ssd.sh`,
      same disk IDs, so nothing else changed). The old 500 GB drive is kept as the way back.
 

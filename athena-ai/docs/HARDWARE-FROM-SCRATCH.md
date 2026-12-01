@@ -61,6 +61,13 @@ not by memory.
    - Reading stays slow, because it's limited by compute: the 35b reads about 14 tokens/s.
      Follow-ups with a warm cache stay quick, but a brand-new chat could take minutes for the
      first word. So: **test the 35b on the NUC with the speed bench and eval before switching.**
+   - **Result (1 Dec 2026, 2×32 GB fitted, `bench/results/decode_nuc_64gb.jsonl`):** both channels
+     now show in `edac`. Writing: 9b **4.0 → 6.4** words/s (+60%), 2b **10.2 → 15.9** (+56%).
+     Reading didn't change (9b 22.1, 2b 67.5 tokens/s), as predicted. The 9b came in under the
+     7–8 prediction; the sticks' running speed (`sudo dmidecode -t memory`) is the first thing to
+     check. The 35b on the NUC is still untested (it isn't on the NUC yet).
+   - At the same time the NUC moved to a 1 TB WD Blue SN5100 (copied with `nuc-clone-ssd.sh`,
+     same disk IDs, so nothing else changed). The old 500 GB drive is kept as the way back.
 
 ## The options, from scratch
 Prices are US street prices from late 2026, a time of high memory prices. Check local prices.

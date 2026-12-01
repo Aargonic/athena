@@ -83,6 +83,10 @@ not by memory.
      were one private case where she checked her capabilities first instead of acting, three
      times over: cautious, not harmful. The 135 s is the first question, reading her full
      ~4,400-token instructions cold; the router's warm-up while the PC answers is what hides it.
+   - **Switched (1 Dec):** the NUC's `default_model` and its startup preload
+     (`athena-preload.service`) are now the 35b; backups `config.toml.bak-9b` and
+     `athena-preload.service.bak-9b` are on the NUC. Her server's `/v1/info` reports the 35b,
+     and a traced chat used it (0.49 s with the PC on).
 
    - At the same time the NUC moved to a 1 TB WD Blue SN5100 (copied with `nuc-clone-ssd.sh`,
      same disk IDs, so nothing else changed). The old 500 GB drive is kept as the way back.

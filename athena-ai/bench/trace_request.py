@@ -13,6 +13,7 @@ and prints one timeline, plus where the time went. Read-only apart from the one 
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import subprocess
@@ -53,7 +54,12 @@ def listening(port: int) -> bool:
 
 
 def ask(question: str) -> tuple[float, float, str]:
-    body = json.dumps({"model": "qwen3.5:9b", "stream": False,
+    # Ask for her server's own model (default_model in config.toml on the NUC, from /v1/info),
+    # or set ATHENA_TRACE_MODEL to ask for a specific one.
+    model = os.environ.get("ATHENA_TRACE_MODEL") or json.loads(urllib.request.urlopen(
+        urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/info", headers={"Authorization": f"Bearer {KEY}"}),
+        timeout=10).read())["model"]
+    body = json.dumps({"model": model, "stream": False,
                        "messages": [{"role": "user", "content": question}]}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions", data=body, headers={
         "Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})

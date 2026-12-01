@@ -37,9 +37,11 @@ the phone's Tailscale is on.
   in `android/local.properties` (not in git), then from `android/`:
   `& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\<id>\gradle-8.7\bin\gradle.bat" --offline assembleDebug`.
   The app is `android/app/build/outputs/apk/debug/app-debug.apk`.
-- **Install:** send it to the phone with Tailscale (`tailscale file cp <apk> shadow-1:`), open
-  it from the Tailscale notification or Downloads, and allow "install unknown apps" for that one
-  app when Android asks.
+- **Install:** copy it to the NUC as `~/.openjarvis/app/Athena.apk`; the gateway then offers it
+  at `https://athena.<your tailnet>.ts.net/Athena.apk` (same Tailscale + allow-list check as
+  everything else). Open that on the phone, open the download, and allow "install unknown apps"
+  for the browser when Android asks. (Tailscale's own file sending didn't get through to the
+  phone on 1 Dec.)
 - **Change the address:** long-press **ATHENA** at the top.
 - **Updates** must be built on this PC: Android only accepts an update signed with the same
   key (this PC's `~/.android/debug.keystore`).

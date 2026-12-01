@@ -34,6 +34,7 @@ ROUTER_STATUS = ("127.0.0.1", 11436)
 CALLS = {("GET", "/v1/info"), ("POST", "/v1/chat/completions"),
          ("POST", "/v1/speech/synthesize"), ("POST", "/v1/speech/transcribe")}
 STATIC = {"/athena-mark.png", "/athena-mark-gold.png", "/athena-crest.svg", "/athena.ico"}
+APK = HOME / ".openjarvis" / "app" / "Athena.apk"
 MAX_BODY = 25 * 1024 * 1024  # a spoken message is well under this
 MANIFEST = json.dumps({
     "name": "Athena", "short_name": "Athena", "start_url": "/?via=phone", "scope": "/",
@@ -91,6 +92,10 @@ class Gateway(BaseHTTPRequestHandler):
             elif method == "GET" and path == "/manifest.webmanifest":
                 status = 200
                 self._send(200, MANIFEST, "application/manifest+json", cache=True)
+            elif method == "GET" and path == "/Athena.apk" and APK.is_file():
+                # The Android app (android/), for installing on an allowed phone.
+                status = 200
+                self._send(200, APK.read_bytes(), "application/vnd.android.package-archive")
             elif method == "GET" and path in STATIC:
                 status = 200
                 f = HUD / path.lstrip("/")

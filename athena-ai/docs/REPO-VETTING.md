@@ -63,3 +63,13 @@ abilities, wrong tool arguments) and the queued steps (C–F, M, 2–5).
    - then use it for step 5's golden set
 2. **Before anything from the "borrow" list goes into Athena:** run the local Scorecard and
    `osv-scanner` on it, and the hands suite with it installed.
+
+## 3 more posts (2 Dec 2026)
+Read signed out, from the captions and from the videos' on-screen text sampled every 0.6–1 s
+(audio not heard), then each claim checked on the web. Nothing installed or downloaded.
+
+| Post | What it claims | Checked | Verdict for Athena |
+|---|---|---|---|
+| **metakaihos, "Neomas"** (28 Oct) | A macOS "second brain" app: auto-organised notes, persistent AI memory, flashcards, research. Link only by commenting. | No product called Neomas found; only similarly named Mac apps. | **Skip.** Closed, macOS only (you're Windows + Android), unverifiable, comment-for-link bait. Nothing step 4 doesn't already plan. |
+| **lisa.hedwig22, "JARVIS is SLOP"** (7 Nov) | Stop building Jarvis dashboards that look cool but do nothing; make it act. Demo: "what's in my inbox?", "build Maya's coffee-shop website" (starts Claude Code), "draft networking emails". Sells "Hedwig AI"; link only by commenting. | No product called Hedwig AI found. Email from Claude Code is a well-documented DIY pattern. | **Skip the product, keep the point.** Athena already acts (hands, `ask_claude` background jobs). The missing one is **email**: a read-only inbox summary plus *drafts only, never send*, would fit after step D's rules (approval pop-up, test suite). Your diary spec (step 1) should decide whether it's wanted. |
+| **nateherkai, "Obsidian"** (30 Nov) | Obsidian "just announced" connectors so Claude, ChatGPT and every agent share **one memory you own**: a vault of three folders in the style of Karpathy's LLM wiki, so the model never starts over. Full setup only by commenting. | **No official announcement found.** The connectors are community plugins (MCP servers, some with hosted relays); ChatGPT custom MCP needs Developer Mode, which turns its memory off. Karpathy's gist (4 Apr 2026) is real: raw sources (read-only), a wiki the model maintains, and a schema file. | **Borrow the idea for step 4 (memory).** Her memory as plain Markdown you own: `raw/` (what you said, read-only), `wiki/` (facts, events, preferences she maintains, each with its source), and a rules file. You could browse and edit it in Obsidian, on the phone too. **Don't** install relay plugins or connect cloud assistants to it: your diary and memories would leave the house (step F). |

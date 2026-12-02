@@ -1,0 +1,48 @@
+# Outstanding tasks (as of 2 Dec 2026)
+
+Gathered from JARVIS-PLAN.md, SPEED-PLAN.md, PHONE-ACCESS.md, MEMORY-TRIAL.md,
+CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git history.
+
+## Running now
+| # | Task | Who | When |
+|---|---|---|---|
+| 1 | **Memory trial**: Hindsight vs a Markdown memory file vs whole history, on the NUC | me | tonight 01:00–06:00; results tomorrow morning |
+| 2 | **Usage-tracking week**: use Athena normally, from the PC and the phone app | you | 2–9 Dec; report runs 9 Dec 09:00 (needs the Claude app open) |
+
+## Needs you (each is short)
+| # | Task | Why | How |
+|---|---|---|---|
+| 3 | **D.O.C.P. on** in the PC's BIOS | PC RAM runs at 2133 instead of 3200; free speed (~51 → ~60 words/s) | BIOS: Ai Tweaker → Ai Overclock Tuner → D.O.C.P. **After 9 Dec**, so the week's numbers stay clean |
+| 4 | **Confirm the speed targets** | Week 2 is judged against them | SPEED-PLAN.md, "Targets" |
+| 5 | **NUC RAM speed check** | The 9b came in under prediction | `sudo dmidecode -t memory \| grep -i speed` on the NUC |
+| 6 | **Clock sync on the NUC** | NUC is ~1.3 s ahead; skews every timing | `sudo apt install chrony` (after 9 Dec) |
+| 7 | **Lost-phone drill**, once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
+| 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
+| 9 | **NUC BIOS: After Power Failure → Power On**, then a pulled-plug test | Owed from step A/E | BIOS, then pull the plug with me watching |
+| 10 | **Owed live tests (A)**: install via Athena with restore point, kill switch, hands suite from an Administrator window | Evidence still missing | ~20 min together |
+| 11 | **Game test (E)**: ask Athena things while a game runs | The 35b slows badly under a game | any evening |
+| 12 | **Microphone test** | Step 2 needs it | when the RØDE arrives |
+
+## Me, after the tracking week (from 10 Dec)
+| # | Task | Depends on |
+|---|---|---|
+| 13 | **Speed, week 2**: one change at a time (keep the PC brain loaded, fewer brain calls per PC action, a PowerShell that stays open, shorter instructions), eval ≥95% | baseline report (9 Dec), your targets (#4) |
+| 14 | **Step 4, memory**: build Athena's memory on whichever wins the trial; facts/events/preferences with sources, view/delete in the app | trial results (#1) |
+| 15 | **Re-run the wish diary week** with capture from the phone app (a wish button), since week 1 had too little data | — |
+| 16 | **Uptime Kuma alerts to the phone** (ntfy) | step 3 |
+| 17 | **Step F**: list every outbound flow, then prove it with a packet capture | — |
+| 18 | **Phone app proofs (M)**: outside port scan, reply times over LTE, battery over 3 days | — |
+| 19 | **Remove the Hindsight test user** if it doesn't win (`sudo bash ~/nuc-hslab-user.sh --remove`) | trial results |
+
+## Later / waiting on something
+| # | Task | Waiting on |
+|---|---|---|
+| 20 | Step 2: streaming voice, wake word "Athena", barge-in | RØDE mic (#12) |
+| 21 | Step 3: proactive messages, push to the phone | step 2 |
+| 22 | Step 5: nightly scorecard (golden requests, regression gate) | steps 3–4 |
+| 23 | Email: inbox summary and drafts (never sends) | wish diary (#15) says it's wanted |
+| 24 | The Workshop (CAD, simulation, electronics) | RAM is done; queued behind the steps above |
+| 25 | Question 2, buying hardware | only if week 2 misses the targets; needs a plug-in power meter and your electricity rate |
+| 26 | Web-page prompt-injection test | a public test page |
+| 27 | PC Ollama (port 11434) has no password | low risk (cable-only); revisit in step F |
+| 28 | SQL learning kit | parked by you; needs your work database type and one report's query |

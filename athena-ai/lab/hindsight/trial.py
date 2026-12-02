@@ -110,6 +110,18 @@ def hindsight(sessions, questions, deadline) -> None:
             f.write(sid + "\n")
         retained.add(sid)
 
+    # Hindsight keeps working after a save (consolidating facts into observations). Let it finish
+    # before the questions, so its background work doesn't compete with the answers; the wait
+    # counts as build time.
+    t = time.time()
+    while not past(deadline):
+        st = json.loads(urllib.request.urlopen(f"{HINDSIGHT}/v1/default/banks/{BANK}/stats", timeout=30).read())
+        if not st.get("pending_operations") and not st.get("pending_consolidation"):
+            break
+        time.sleep(20)
+    log_timing(arm="hindsight", event="settle", seconds=round(time.time() - t, 1),
+               memories=st.get("total_nodes"), observations=st.get("total_observations"))
+
     def notes_for(question: str) -> str:
         r = hs.recall(BANK, question, max_tokens=2048, query_timestamp=ASKED_ON + "T12:00:00+02:00")
         lines = []

@@ -18,7 +18,7 @@ if [ -f server.pid ] && kill -0 "$(cat server.pid)" 2>/dev/null; then kill "$(ca
 bash ./start.sh || { echo "Hindsight didn't start"; }
 
 # Every outside connection made by this user, every 3 s, for the report.
-(while :; do ss -tne state established 2>/dev/null | grep "uid:$(id -u)" | grep -vE "127\.0\.0\.1|\[::1\]|::ffff:127"; sleep 3; done) > overnight_conns.txt &
+(while :; do ss -tnpe state established 2>/dev/null | grep "uid:$(id -u)" | grep -vE "127\.0\.0\.1|\[::1\]|::ffff:127"; sleep 3; done) > overnight_conns.txt &
 MON=$!
 
 .venv/bin/python lab/trial.py --deadline "$DEADLINE"

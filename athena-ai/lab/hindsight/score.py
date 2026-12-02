@@ -42,6 +42,10 @@ def main() -> None:
             if s:
                 print(f"\n{arm} build: {len(s)} chats, {sum(s)/60:.0f} min total, median {statistics.median(s):.0f} s per chat")
         for e in ev:
+            if e.get("event") == "settle":
+                print(f"hindsight background tidy-up after saving: {e['seconds']/60:.0f} min "
+                      f"({e.get('memories')} memories, {e.get('observations')} observations)")
+        for e in ev:
             if e.get("event") in ("error", "deadline"):
                 print(f"- {e['arm']}: {e['event']} {e.get('error', '')}{e.get('left', '')}")
 

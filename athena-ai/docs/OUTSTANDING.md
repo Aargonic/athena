@@ -1,6 +1,6 @@
 # Outstanding tasks (as of 2 Dec 2026)
 
-Gathered from JARVIS-PLAN.md, SPEED-PLAN.md, PHONE-ACCESS.md, MEMORY-TRIAL.md,
+Step-by-step for 1–10: STEP-BY-STEP-1-10.md. Gathered from JARVIS-PLAN.md, SPEED-PLAN.md, PHONE-ACCESS.md, MEMORY-TRIAL.md,
 CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git history.
 
 ## Running now
@@ -15,7 +15,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 3 | **D.O.C.P. on** in the PC's BIOS | PC RAM runs at 2133 instead of 3200; free speed (~51 → ~60 words/s) | BIOS: Ai Tweaker → Ai Overclock Tuner → D.O.C.P. **After 9 Dec**, so the week's numbers stay clean |
 | 4 | **Confirm the speed targets** | Week 2 is judged against them | SPEED-PLAN.md, "Targets" |
 | 5 | **NUC RAM speed check** | The 9b came in under prediction | `sudo dmidecode -t memory \| grep -i speed` on the NUC |
-| 6 | **Clock sync on the NUC** | NUC is ~1.3 s ahead; skews every timing | `sudo apt install chrony` (after 9 Dec) |
+| 6 | **Turn on the PC's clock sync** | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
 | 7 | **Lost-phone drill**, once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
 | 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
 | 9 | **NUC BIOS: After Power Failure → Power On**, then a pulled-plug test | Owed from step A/E | BIOS, then pull the plug with me watching |

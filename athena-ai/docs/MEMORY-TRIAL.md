@@ -42,7 +42,30 @@ temperature 0) with the same answer prompt, so only the memory differs:
 - **Checked:** every outside connection made by `hslab` during the run is logged.
 
 ## Results
-_Filled in after the overnight run._
+
+### Night 1 (3 Dec, 01:00–06:00): Hindsight finished, the other two ran out of time
+| memory | score | single | update | time | count | pref | unknown | answer s median | max |
+|---|---|---|---|---|---|---|---|---|---|
+| Hindsight | **38/40** | 16/16 | 8/8 | 5/6 | 3/4 | 4/4 | 2/2 | 100 | 105 |
+| Markdown file | built 25 of 30 chats when time ran out; not answered | | | | | | | | |
+| Whole history | not reached | | | | | | | | |
+
+- **Hindsight's two misses are the same fact:** the dog's second infection (yeast, 16 Nov). Asked
+  for the latest vet visit it said "an itchy ear"; asked for both infections it said "ear infection
+  and itchy ear".
+- **It got every changed fact right** (8/8): new town, new job, new wedding date, new savings, new
+  Spanish day, fish, next book, car service.
+- **Slow on the NUC's CPU:** saving took 172 min for 30 chats (median 6.4 min each), then 15 min of
+  background tidy-up (90 memories, 44 observations). Each answer took ~100 s because Hindsight
+  hands the brain ~3,500 tokens of memories to read (median), at ~45 tokens/s.
+- **Markdown file:** ~2 min per chat to rewrite (47 min for 25 chats).
+- **Outside connections by hslab during the run: none.** (The one seen at a daytime restart on
+  2 Dec stays unexplained; the night log names the program for any connection.)
+- **Athena's brain restored** afterwards with her settings (`-c 16384 -b 128 -t 10`).
+
+### Night 2 (5 Dec, 01:00–06:00)
+The Markdown file finishes its last 5 chats and answers; the whole-history control answers.
+_Filled in after the run._
 
 ## Removing it
 `sudo bash ~/nuc-hslab-user.sh --remove` deletes the user, everything it installed (Hindsight,

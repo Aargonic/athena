@@ -7,6 +7,7 @@
 set -u
 START=$1
 DEADLINE=$2
+ONLY=${3:-hindsight,wiki,full}
 cd ~/hs
 
 now=$(date -u +%s); start=$(date -u -d "${START/Z/ UTC}" +%s)
@@ -18,15 +19,16 @@ if [ -f server.pid ] && kill -0 "$(cat server.pid)" 2>/dev/null; then kill "$(ca
 bash ./start.sh || { echo "Hindsight didn't start"; }
 
 # Every outside connection made by this user, every 3 s, for the report.
-(while :; do ss -tnpe state established 2>/dev/null | grep "uid:$(id -u)" | grep -vE "127\.0\.0\.1|\[::1\]|::ffff:127"; sleep 3; done) > overnight_conns.txt &
+(while :; do ss -tnpe state established 2>/dev/null | grep "uid:$(id -u)" | grep -vE "127\.0\.0\.1|\[::1\]|::ffff:127"; sleep 3; done) >> overnight_conns.txt &
 MON=$!
 
-.venv/bin/python lab/trial.py --deadline "$DEADLINE"
+.venv/bin/python lab/trial.py --deadline "$DEADLINE" --only "$ONLY"
 
 kill $MON 2>/dev/null
 [ -f server.pid ] && kill "$(cat server.pid)" 2>/dev/null
-.venv/bin/python lab/score.py results > results/score.md
-echo "outside connections by hslab: $(sort -u overnight_conns.txt | wc -l)" >> results/score.md
+# trial.py writes to lab/results (next to itself)
+.venv/bin/python lab/score.py lab/results > lab/results/score.md
+echo "outside connections by hslab: $(sort -u overnight_conns.txt | wc -l)" >> lab/results/score.md
 
 # Put Athena's NUC brain back as she loads it (same as athena-preload.service).
 curl -s -o /dev/null -w "brain reload %{http_code}\n" http://127.0.0.1:11434/api/generate \

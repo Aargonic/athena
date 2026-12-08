@@ -45,5 +45,5 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 25 | Question 2, buying hardware | only if week 2 misses the targets; needs a plug-in power meter and your electricity rate |
 | 26 | Web-page prompt-injection test | a public test page |
 | 27 | PC Ollama (port 11434) has no password | low risk (cable-only); revisit in step F |
-| 29 | **App loses replies when the phone hangs up** (3 of 9 app chats on 6 Dec: Athena answered, the phone had dropped the connection) | let the app fetch a finished reply later; after 9 Dec |
+| 29 | **App loses replies when you leave it while she's thinking** (3 on 6 Dec). **Built and tested 8 Dec** (gateway keeps the reply 30 min; app 1.1 picks it up). **To install after the 9 Dec report**: copy athena_phone.py and the new Athena.apk to the NUC, restart the gateway, update the app on the phone | after 9 Dec 09:00 |
 | 28 | SQL learning kit | parked by you; needs your work database type and one report's query |

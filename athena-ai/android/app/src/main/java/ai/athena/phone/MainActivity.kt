@@ -41,7 +41,11 @@ import java.util.concurrent.Executors
  * and adds her server key itself, so this app never holds the key.
  *
  * The calls it makes are the four the gateway allows (/v1/info, chat, speak, listen) plus the
- * Brain chip's status (/brain/athena/brain).
+ * Brain chip's status (/brain/athena/brain), and /v1/reply/<id> to pick up a reply it missed.
+ *
+ * Missed replies: if you leave the app while she's thinking, Android may cut the connection. Each
+ * message carries an id (X-Athena-Reply-Id); the gateway keeps her reply under it for 30 minutes,
+ * and the app fetches it when the connection drops or when you come back.
  */
 class MainActivity : Activity() {
 
@@ -215,7 +219,7 @@ class MainActivity : Activity() {
         if (base.isEmpty()) askForAddress()
     }
 
-    override fun onResume() { super.onResume(); ui.post(poll) }
+    override fun onResume() { super.onResume(); ui.post(poll); resumePending() }
     override fun onPause() { super.onPause(); ui.removeCallbacks(poll) }
     override fun onDestroy() {
         super.onDestroy()
@@ -285,6 +289,9 @@ class MainActivity : Activity() {
         val waiting = bubble(if (powerMode == false) "Thinking… (on the NUC's brain, the PC is off: this can take a minute)" else "Thinking…", mine = false)
         waiting.setTextColor(dim)
 
+        val rid = java.util.UUID.randomUUID().toString().replace("-", "")
+        setPending(rid)
+
         io.execute {
             var reply: String
             var meta = ""
@@ -293,36 +300,126 @@ class MainActivity : Activity() {
                 val msgs = JSONArray()
                 history.takeLast(12).forEach { msgs.put(it) }
                 val body = JSONObject().put("model", brainModel).put("messages", msgs).put("stream", false)
-                val (code, bytes) = http("POST", "/v1/chat/completions", body.toString().toByteArray(), "application/json", 300_000)
-                val j = JSONObject(String(bytes))
-                if (code != 200) throw IOException(j.optString("detail", "error $code"))
-                val m = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-                reply = m.optString("content", "").trim().ifEmpty { "(No reply.)" }
-                val tools = mutableSetOf<String>()
-                m.optJSONArray("tool_calls")?.let { arr ->
-                    for (i in 0 until arr.length()) arr.getJSONObject(i).optJSONObject("function")?.optString("name")?.let { if (it.isNotEmpty()) tools.add(it) }
-                }
-                meta = listOf(j.optString("model"), if (tools.isEmpty()) "" else "used " + tools.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
+                val (code, bytes) = http("POST", "/v1/chat/completions", body.toString().toByteArray(), "application/json", 300_000,
+                    mapOf("X-Athena-Reply-Id" to rid))
+                val r = parseReply(code, bytes)
+                reply = r.first; meta = r.second
                 history.add(JSONObject().put("role", "assistant").put("content", reply))
-                saveHistory()
+                saveHistory(); setPending(null)
             } catch (e: java.net.SocketTimeoutException) {
                 reply = "That took over 5 minutes, so I stopped waiting. My brain may be busy (a game on the PC slows it down). Please try again."
-                history.removeAt(history.size - 1); saveHistory()
+                dropUnanswered(); setPending(null)
+            } catch (e: ServerError) {
+                reply = "Something went wrong on my side: ${e.message}"
+                dropUnanswered(); setPending(null)
             } catch (e: IOException) {
-                reply = "I can't reach my server. Check that Tailscale is on on this phone, and that the NUC is on. (${e.message})"
-                history.removeAt(history.size - 1); saveHistory()
+                // Usually you left the app and Android cut the connection; she may still be answering.
+                ui.post { waiting.text = "Lost the connection while I was thinking. Fetching my reply…" }
+                val r = settle(fetchMissed(rid))
+                reply = r.first; meta = r.second
             } catch (e: Exception) {
                 reply = "Something went wrong on my side: ${e.message}"
-                history.removeAt(history.size - 1); saveHistory()
+                dropUnanswered(); setPending(null)
             }
-            ui.post {
-                (waiting.parent as? View)?.let { transcript.removeView(it) }
-                bubble(reply, mine = false, meta = meta)
-                busy = false
-                setBusy(false)
-                checkServer()
-                if (voiceOn && meta.isNotEmpty()) speak(reply)
+            ui.post { show(waiting, reply, meta) }
+        }
+    }
+
+    private fun show(waiting: TextView, reply: String, meta: String) {
+        (waiting.parent as? View)?.let { transcript.removeView(it) }
+        bubble(reply, mine = false, meta = meta)
+        busy = false
+        setBusy(false)
+        checkServer()
+        if (voiceOn && meta.isNotEmpty()) speak(reply)
+    }
+
+    /** Her reply and the small line under it (brain, tools used), from a chat completion. */
+    private fun parseReply(code: Int, bytes: ByteArray): Pair<String, String> {
+        val j = try { JSONObject(String(bytes)) } catch (_: Exception) { throw ServerError("error $code") }
+        if (code != 200) throw ServerError(j.optString("detail", "error $code"))
+        val m = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+        val reply = m.optString("content", "").trim().ifEmpty { "(No reply.)" }
+        val tools = mutableSetOf<String>()
+        m.optJSONArray("tool_calls")?.let { arr ->
+            for (i in 0 until arr.length()) arr.getJSONObject(i).optJSONObject("function")?.optString("name")?.let { if (it.isNotEmpty()) tools.add(it) }
+        }
+        val meta = listOf(j.optString("model"), if (tools.isEmpty()) "" else "used " + tools.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
+        return reply to meta
+    }
+
+    // ------------------------------------------------------------------ replies you missed
+
+    private class ServerError(msg: String) : IOException(msg)
+
+    private sealed class Missed {
+        class Got(val code: Int, val bytes: ByteArray) : Missed()
+        object Lost : Missed()         // the gateway has no reply under that id (expired, or the NUC restarted)
+        object Unreachable : Missed()  // can't reach the gateway right now; try again when you're back
+    }
+
+    private fun setPending(rid: String?) {
+        val e = prefs.edit()
+        if (rid == null) e.remove("pending").remove("pendingAt")
+        else e.putString("pending", rid).putLong("pendingAt", System.currentTimeMillis())
+        e.apply()
+    }
+
+    private fun dropUnanswered() {
+        if (history.lastOrNull()?.optString("role") == "user") { history.removeAt(history.size - 1); saveHistory() }
+    }
+
+    /** Ask the gateway for the reply kept under [rid], waiting while she's still thinking. */
+    private fun fetchMissed(rid: String): Missed {
+        val since = prefs.getLong("pendingAt", 0L)
+        if (System.currentTimeMillis() - since > 30 * 60_000L) return Missed.Lost
+        var failures = 0
+        while (true) {
+            val (code, bytes) = try {
+                http("GET", "/v1/reply/$rid", null, null, 10_000)
+            } catch (e: IOException) {
+                if (++failures >= 3) return Missed.Unreachable
+                Thread.sleep(2_000); continue
             }
+            when (code) {
+                202 -> if (System.currentTimeMillis() - since > 340_000L) return Missed.Lost else Thread.sleep(3_000)
+                404 -> return Missed.Lost
+                else -> return Missed.Got(code, bytes)
+            }
+        }
+    }
+
+    /** What to show for a fetched missed reply; keeps it pending only if the gateway was unreachable. */
+    private fun settle(m: Missed): Pair<String, String> = when (m) {
+        is Missed.Got -> try {
+            val r = parseReply(m.code, m.bytes)
+            history.add(JSONObject().put("role", "assistant").put("content", r.first))
+            saveHistory(); setPending(null)
+            r
+        } catch (e: Exception) {
+            dropUnanswered(); setPending(null)
+            "Something went wrong on my side: ${e.message}" to ""
+        }
+        Missed.Lost -> {
+            dropUnanswered(); setPending(null)
+            "I lost my reply to that one (the NUC may have restarted). Please ask again." to ""
+        }
+        Missed.Unreachable ->
+            "I can't reach my server right now. Check that Tailscale is on on this phone, and that the NUC is on. I'll pick up my reply when you're back in the app." to ""
+    }
+
+    /** Coming back to the app: pick up a reply that arrived while the connection was gone. */
+    private fun resumePending() {
+        val rid = prefs.getString("pending", null) ?: return
+        if (busy || base.isEmpty()) return
+        if (history.lastOrNull()?.optString("role") != "user") { setPending(null); return }
+        busy = true
+        setBusy(true)
+        val waiting = bubble("Picking up my reply…", mine = false)
+        waiting.setTextColor(dim)
+        io.execute {
+            val r = try { settle(fetchMissed(rid)) } catch (e: Exception) { "Something went wrong on my side: ${e.message}" to "" }
+            ui.post { show(waiting, r.first, r.second) }
         }
     }
 
@@ -461,9 +558,11 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ plumbing
 
-    private fun http(method: String, path: String, body: ByteArray?, type: String?, timeoutMs: Int): Pair<Int, ByteArray> {
+    private fun http(method: String, path: String, body: ByteArray?, type: String?, timeoutMs: Int,
+                     headers: Map<String, String> = emptyMap()): Pair<Int, ByteArray> {
         val c = URL(base + path).openConnection() as HttpURLConnection
         c.requestMethod = method
+        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
         c.connectTimeout = 10_000
         c.readTimeout = timeoutMs
         if (body != null) {

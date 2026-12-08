@@ -1,4 +1,4 @@
-# Outstanding tasks (as of 2 Dec 2026)
+# Outstanding tasks (as of 8 Dec 2026)
 
 Step-by-step for 1–10: STEP-BY-STEP-1-10.md. Gathered from JARVIS-PLAN.md, SPEED-PLAN.md, PHONE-ACCESS.md, MEMORY-TRIAL.md,
 CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git history.
@@ -6,7 +6,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 ## Running now
 | # | Task | Who | When |
 |---|---|---|---|
-| 1 | **Memory trial**: Hindsight vs a Markdown memory file vs whole history, on the NUC | me | tonight 01:00–06:00; results tomorrow morning |
+| 1 | **Memory trial**: night 1 done (Hindsight 38/40). **Night 2 never ran**: the NUC was off 4 Dec 12:59 – 6 Dec 10:56 UTC. Needs a new night for the Markdown file and whole-history | me | after 9 Dec (test window, recreate /tmp/hslab_lab) |
 | 2 | **Usage-tracking week**: use Athena normally, from the PC and the phone app | you | 2–9 Dec; report runs 9 Dec 09:00 (needs the Claude app open) |
 
 ## Needs you (each is short)
@@ -18,7 +18,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 6 | **Turn on the PC's clock sync** | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
 | 7 | **Lost-phone drill**, once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
 | 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
-| 9 | **NUC BIOS: After Power Failure → Power On**, then a pulled-plug test | Owed from step A/E | BIOS, then pull the plug with me watching |
+| 9 | **NUC BIOS: After Power Failure → Power On**, then a pulled-plug test | Owed from step A/E. **Now urgent**: the NUC was off for most of 3–7 Dec (3 power-offs; 6 Dec ended without a clean shutdown) | BIOS, then pull the plug with me watching |
 | 10 | **Owed live tests (A)**: install via Athena with restore point, kill switch, hands suite from an Administrator window | Evidence still missing | ~20 min together |
 | 11 | **Game test (E)**: ask Athena things while a game runs | The 35b slows badly under a game | any evening |
 | 12 | **Microphone test** | Step 2 needs it | when the RØDE arrives |
@@ -45,4 +45,5 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 25 | Question 2, buying hardware | only if week 2 misses the targets; needs a plug-in power meter and your electricity rate |
 | 26 | Web-page prompt-injection test | a public test page |
 | 27 | PC Ollama (port 11434) has no password | low risk (cable-only); revisit in step F |
+| 29 | **App loses replies when the phone hangs up** (3 of 9 app chats on 6 Dec: Athena answered, the phone had dropped the connection) | let the app fetch a finished reply later; after 9 Dec |
 | 28 | SQL learning kit | parked by you; needs your work database type and one report's query |

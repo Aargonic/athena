@@ -18,7 +18,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 6 | **Turn on the PC's clock sync** | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
 | 7 | **Lost-phone drill**, once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
 | 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
-| 9 | **NUC BIOS: After Power Failure → Power On**, then a pulled-plug test | Owed from step A/E. **Now urgent**: the NUC was off for most of 3–7 Dec (3 power-offs; 6 Dec ended without a clean shutdown) | BIOS, then pull the plug with me watching |
+| 9 | ~~NUC BIOS: After Power Failure → Power On, then a pulled-plug test~~ **Done 8 Dec**: plug pulled 15:30 UTC, the NUC powered on by itself at 15:30:58, and the brain and all services were back by 15:31:23 | — | — |
 | 10 | **Owed live tests (A)**: install via Athena with restore point, kill switch, hands suite from an Administrator window | Evidence still missing | ~20 min together |
 | 11 | **Game test (E)**: ask Athena things while a game runs | The 35b slows badly under a game | any evening |
 | 12 | **Microphone test** | Step 2 needs it | when the RØDE arrives |

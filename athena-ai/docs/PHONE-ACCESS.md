@@ -26,6 +26,10 @@ flowchart LR
    network after 180 days.
 
 ## The Android app
+
+**Leaving the app while she's thinking** (app 1.1+): each message carries an id, and the gateway keeps
+her reply in memory for 30 minutes. If Android cuts the connection, the app fetches the reply when
+it's back ("Picking up my reply…"). Nothing is written to disk; a gateway restart forgets them.
 `android/` is a native Android app (not a web page): chat bubbles, voice in and out, the
 status and Brain chips, Voice on/off and New chat, in her colours. The conversation is kept on the
 phone between launches (last 60 messages; New chat clears it). It uses the same gateway and the

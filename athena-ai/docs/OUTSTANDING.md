@@ -45,6 +45,6 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 25 | Question 2, buying hardware | only if week 2 misses the targets; needs a plug-in power meter and your electricity rate |
 | 26 | Web-page prompt-injection test | a public test page |
 | 27 | PC Ollama (port 11434) has no password | low risk (cable-only); revisit in step F |
-| 29 | **App loses replies when you leave it while she's thinking** (3 on 6 Dec). **Built and tested 8 Dec** (gateway keeps the reply 30 min; app 1.1 picks it up). **To install after the 9 Dec report**: copy athena_phone.py and the new Athena.apk to the NUC, restart the gateway, update the app on the phone | after 9 Dec 09:00 |
+| 29 | **App loses replies when you leave it while she's thinking**: **installed 9 Dec** (gateway on the NUC restarted and tested live; Athena.apk 1.1 on the NUC). Left: update the app on the phone and try leaving it mid-answer | you |
 | 30 | **Wake the PC from the NUC**: works (9 Dec, take 2: PC woke 8 s after the signal, from a normal Start → Shut down). Untested: after a full shutdown with Fast Startup off, and it can't work if the PC is switched off at the wall. To do: turn off "Wake on pattern match" on the PC's cable adapter (so only the wake signal can wake it); add it to the NUC voice listener and a phone-app tool | after 9 Dec |
 | 28 | SQL learning kit | parked by you; needs your work database type and one report's query |

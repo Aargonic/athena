@@ -41,7 +41,7 @@ if (Test-Path $cfgPath) {
 
 foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1",
                   "athena_library.py", "athena_brief.py", "athena_router.py", "athena_app.pyw",
-                  "athena_hands.py", "athena_files.py", "athena_link.py") { Install-File $name }
+                  "athena_hands.py", "athena_files.py", "athena_link.py", "athena_speaker.pyw") { Install-File $name }
 
 $cfg = Get-Content $cfgPath -Raw
 if ($keepModel) { $cfg = $cfg -replace '(?m)^(\s*default_model\s*=\s*)"[^"]+"', "`$1`"$keepModel`"" }
@@ -121,6 +121,14 @@ foreach ($path in (Join-Path ([Environment]::GetFolderPath("Desktop")) "Athena.l
     $lnk.Save()
 }
 Write-Host "Added Athena app shortcuts to your desktop and Start menu"
+# Athena's voice on this PC's speakers for things said to the NUC's mic (athena_speaker.pyw), from logon.
+$lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Startup")) "Athena Speaker.lnk"))
+$lnk.TargetPath = $pyw
+$lnk.Arguments = "`"$(Join-Path $dest 'athena_speaker.pyw')`""
+$lnk.WorkingDirectory = $dest
+$lnk.Description = "Athena's voice on this PC's speakers"
+$lnk.Save()
+Write-Host "Athena Speaker starts at logon (Startup folder)"
 $lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Athena Wish.lnk"))
 $lnk.TargetPath = Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"
 $lnk.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'athena.ps1')`" wish"

@@ -181,26 +181,86 @@ def server(method: str, path: str, body: dict | None = None, timeout: float = 33
         c.close()
 
 
+class PcSpeaker:
+    """The PC's speakers (the monitor), while the PC is on: athena_speaker.pyw on the PC asks for
+    speech over its SSH tunnel (GET /speech, a long wait), plays it, and says when it's done."""
+
+    def __init__(self):
+        self.lock = threading.Condition()
+        self.pending: tuple[str, bytes, float] | None = None   # (id, wav, when queued)
+        self.played: set[str] = set()
+        self.last_seen = 0.0
+
+    def connected(self) -> bool:
+        return time.time() - self.last_seen < 40   # it asks again at least every ~25 s
+
+    def play(self, wav: bytes, seconds: float) -> bool:
+        """Queue it and wait until the PC has played it (False if it didn't in time)."""
+        sid = os.urandom(8).hex()
+        with self.lock:
+            self.pending = (sid, wav, time.time())
+            self.lock.notify_all()
+            ok = self.lock.wait_for(lambda: sid in self.played, timeout=seconds + 10)
+            if self.pending and self.pending[0] == sid:
+                self.pending = None
+            self.played.discard(sid)
+            return ok
+
+    def take(self, wait: float = 25) -> tuple[str, bytes] | None:
+        """For the PC's GET /speech."""
+        with self.lock:
+            self.last_seen = time.time()
+            self.lock.wait_for(lambda: self.pending is not None and time.time() - self.pending[2] < 20, timeout=wait)
+            self.last_seen = time.time()
+            if self.pending and time.time() - self.pending[2] < 20:
+                sid, wav, _ = self.pending
+                self.pending = None
+                return sid, wav
+            return None
+
+    def done(self, sid: str) -> None:
+        with self.lock:
+            self.played.add(sid)
+            self.lock.notify_all()
+
+
+def wav_seconds(wav: bytes) -> float:
+    try:
+        with wave.open(io.BytesIO(wav)) as w:
+            return w.getnframes() / w.getframerate()
+    except (wave.Error, EOFError):
+        return 30.0
+
+
 class Mouth:
-    """Speaks through a speaker if one is set; silent otherwise. The mic is muted while she talks."""
+    """Speaks through the NUC's own speaker if one is set ("out"), else through the PC's speakers
+    while the PC is on, else stays silent. The mic is muted while she talks."""
 
     def __init__(self, cfg: dict):
         self.out = cfg.get("out") or ""
+        self.pc = PcSpeaker()
         self.talking = threading.Event()
 
+    def can_speak(self) -> bool:
+        return bool(self.out) or self.pc.connected()
+
     def say(self, text: str) -> None:
-        if not self.out or not text.strip():
+        if not text.strip() or not self.can_speak():
             return
         try:
             code, wav = server("POST", "/v1/speech/synthesize", {"text": re.sub(r"[*_#`>|\[\]]", "", text)[:3000]}, timeout=120)
             if code != 200:
                 return
             self.talking.set()
-            subprocess.run(["aplay", "-q", "-D", self.out, "-"], input=wav, timeout=300, check=False)
+            if self.out:
+                subprocess.run(["aplay", "-q", "-D", self.out, "-"], input=wav, timeout=300, check=False)
+            else:
+                played = self.pc.play(wav, wav_seconds(wav))
+                log("spoke", where="pc", ok=played)
         except (OSError, subprocess.SubprocessError, http.client.HTTPException):
             pass
         finally:
-            time.sleep(0.3)   # let the room go quiet before listening again
+            time.sleep(0.5)   # let the room go quiet before listening again
             self.talking.clear()
 
 
@@ -389,7 +449,7 @@ class Listener:
             threading.Thread(target=wake, daemon=True).start()
             return
         reply = self.brain.ask(command)
-        log("done", kind=kind, seconds=round(time.time() - t1, 1), ok=bool(reply), spoken=bool(self.mouth.out))
+        log("done", kind=kind, seconds=round(time.time() - t1, 1), ok=bool(reply), spoken=self.mouth.can_speak())
         self.mouth.say(reply)
 
 
@@ -403,16 +463,48 @@ def set_mic_gain(cfg: dict) -> None:
 
 
 class Ear(http.server.BaseHTTPRequestHandler):
-    """POST /listen (Bearer = Athena's server key) -> {"text": ...} or {"error": busy|nothing|not_you|mic_off}."""
+    """All need Bearer = Athena's server key, except /health.
+    POST /listen          -> {"text": ...} or {"error": busy|nothing|not_you|mic_off}   (the HUD's mic button)
+    GET  /speech          -> 200 audio/wav + X-Speech-Id, or 204 after ~25 s             (the PC's speaker)
+    POST /speech/done/<id>                                                               (played it)"""
     listener: "Listener" = None
 
-    def do_POST(self):
-        if self.path != "/listen":
-            return self._send(404, {"error": "not found"})
+    def _authed(self) -> bool:
         key = server_key()
         given = self.headers.get("Authorization", "")
         if not key or not hmac.compare_digest(given.encode(), ("Bearer " + key).encode()):
-            return self._send(401, {"error": "key"})
+            self._send(401, {"error": "key"})
+            return False
+        return True
+
+    def do_GET(self):
+        if self.path == "/health":
+            return self._send(200, {"ok": True})
+        if self.path != "/speech":
+            return self._send(404, {"error": "not found"})
+        if not self._authed():
+            return
+        got = self.listener.mouth.pc.take()
+        if not got:
+            return self._send(204, None)
+        sid, wav = got
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("X-Speech-Id", sid)
+        self.send_header("Content-Length", str(len(wav)))
+        self.end_headers()
+        self.wfile.write(wav)
+
+    def do_POST(self):
+        if self.path.startswith("/speech/done/"):
+            if self._authed():
+                self.listener.mouth.pc.done(self.path.rsplit("/", 1)[1][:32])
+                self._send(200, {"ok": True})
+            return
+        if self.path != "/listen":
+            return self._send(404, {"error": "not found"})
+        if not self._authed():
+            return
         if OFF_FILE.exists():
             return self._send(503, {"error": "mic_off"})
         self._send(200, self.listener.listen_once())

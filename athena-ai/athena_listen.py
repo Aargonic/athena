@@ -68,7 +68,7 @@ WAKE_PC = re.compile(
 
 
 def settings() -> dict:
-    s = {"mic": "plughw:CARD=MeC,DEV=0", "out": "", "model": "base", "threads": 4}
+    s = {"mic": "plughw:CARD=MeC,DEV=0", "out": "", "model": "base", "threads": 4, "only_me": True}
     try:
         s.update(json.loads(SETTINGS.read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -257,6 +257,8 @@ class Listener:
         self.mouth = Mouth(cfg)
         self.brain = Brain()
         self.armed_until = 0.0
+        self.armed_seg: np.ndarray | None = None
+        self.voice = self._voice() if cfg.get("only_me", True) else None
         self.work: queue.Queue = queue.Queue(maxsize=4)
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -281,6 +283,25 @@ class Listener:
             finally:
                 self.work.task_done()
 
+    @staticmethod
+    def _voice():
+        """(VoiceID, voiceprint) once your voice is enrolled (athena_voice.py enroll); else None = any voice."""
+        try:
+            from athena_voice import VoiceID, load_voiceprint
+            vp = load_voiceprint()
+            return (VoiceID(), vp) if vp else None
+        except Exception as e:
+            log("voiceprint_unavailable", what=type(e).__name__)
+            return None
+
+    def is_you(self, audio: np.ndarray) -> tuple[bool, float]:
+        if not self.voice:
+            return True, 1.0
+        from athena_voice import similarity
+        vid, vp = self.voice
+        s = similarity(vid.embed(audio), vp["vector"])
+        return s >= vp["threshold"], s
+
     def handle(self, seg: np.ndarray) -> None:
         t0 = time.time()
         text = self.ears.write_down(seg)
@@ -292,15 +313,25 @@ class Listener:
             return
         if what == "armed":
             self.armed_until = time.time() + ARMED_FOR
+            self.armed_seg = seg
             log("wake", seconds=round(heard, 2))
             if self.dry:
                 print(f"  wake word alone: {text!r} -> listening for the command")
             return
         self.armed_until = 0.0
+        said = seg if WAKE.match(text) or self.armed_seg is None else np.concatenate([self.armed_seg, seg])
+        self.armed_seg = None
+        you, likeness = self.is_you(said)
+        if not you:
+            log("unknown_voice", likeness=round(likeness, 2))
+            if self.dry:
+                print(f"  NOT YOUR VOICE ({likeness:.2f}), ignored: {command!r}")
+            return
         kind = kind_of(command)
-        log("command", kind=kind, speech_s=round(len(seg) / RATE, 1), write_down_s=round(heard, 2))
+        log("command", kind=kind, speech_s=round(len(seg) / RATE, 1), write_down_s=round(heard, 2),
+            likeness=round(likeness, 2) if self.voice else None)
         if self.dry:
-            print(f"  COMMAND ({kind}) heard in {heard:.2f} s: {command!r}")
+            print(f"  COMMAND ({kind}) heard in {heard:.2f} s, voice {likeness:.2f}: {command!r}")
             return
         t1 = time.time()
         if kind == "wake_pc":

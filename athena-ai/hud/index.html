@@ -208,7 +208,7 @@ let KEY = "";
 const keyReady = (async () => {
   if (PHONE) return;  // the gateway adds it
   const m = location.hash.match(/key=([^&]+)/);
-  if (m) { KEY = decodeURIComponent(m[1]); history.replaceState(null, "", location.pathname + location.search); return; }
+  if (m) { KEY = decodeURIComponent(m[1]); window.history.replaceState(null, "", location.pathname + location.search); return; }
   for (let i = 0; i < 50 && !(window.pywebview && window.pywebview.api && window.pywebview.api.server_key); i++)
     await new Promise((r) => setTimeout(r, 100));
   try { if (window.pywebview && window.pywebview.api && window.pywebview.api.server_key) KEY = await window.pywebview.api.server_key(); } catch (e) {}

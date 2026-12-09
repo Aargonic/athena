@@ -354,9 +354,19 @@ class Listener:
         self.mouth.say(reply)
 
 
+def set_mic_gain(cfg: dict) -> None:
+    """listen.json "mic_gain": the RØDE's capture level, 0-36 (dB); it resets at reboot, so it's set at start."""
+    if "mic_gain" not in cfg:
+        return
+    card = re.search(r"CARD=([^,]+)", cfg["mic"])
+    subprocess.run(["amixer", "-q", "-c", card.group(1) if card else "0", "sset", "Mic", str(int(cfg["mic_gain"]))],
+                   check=False, timeout=10)
+
+
 def run() -> None:
     cfg = settings()
     lis = Listener(cfg)
+    set_mic_gain(cfg)
     log("start", model=cfg["model"], speaker=bool(cfg.get("out")))
     while True:
         if OFF_FILE.exists():

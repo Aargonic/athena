@@ -217,6 +217,8 @@ def enroll() -> None:
     vid, ears = VoiceID(), Ears(settings())
     seg = Segmenter(Vad())
     samples, results = [], []
+    print()
+    input("Press Enter when you're standing where you'd talk to Athena... ")
     with Mic() as mic:
         print("\nStay quiet for 4 seconds while I measure the room...")
         room = dbfs(mic.seconds(4))
@@ -238,6 +240,12 @@ def enroll() -> None:
             errors, n = wer(text, heard)
             level = dbfs(audio)
             peak = float(np.max(np.abs(audio)))
+            if errors > n / 2:   # mostly not the sentence (a cough, a half-start): don't learn from it
+                print(f"  heard: {heard!r}  (that didn't sound like the sentence; say it again)")
+                tries += 1
+                if tries >= 3:
+                    i, tries = i + 1, 0
+                continue
             samples.append(vid.embed(audio))
             results.append({"errors": errors, "words": n, "level": level, "peak": peak, "seconds": len(audio) / RATE})
             mark = "ok" if errors == 0 else f"{errors} word(s) off"
@@ -258,7 +266,8 @@ def enroll() -> None:
 
     g_low = float(np.percentile(genuine, 10))
     i_high = max(other) if other else 0.2
-    threshold = float(np.clip((g_low + i_high) / 2, 0.30, 0.60))
+    # At least 0.45: other people's voices can score up to ~0.4 with this model.
+    threshold = float(np.clip((g_low + i_high) / 2, 0.45, 0.60))
 
     speech = float(np.median([r["level"] for r in results]))
     peaks = max(r["peak"] for r in results)

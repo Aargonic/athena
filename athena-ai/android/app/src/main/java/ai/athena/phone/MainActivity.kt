@@ -165,10 +165,10 @@ class MainActivity : Activity() {
             voiceOn = !voiceOn
             prefs.edit().putBoolean("voice", voiceOn).apply()
             voiceBtn.text = if (voiceOn) "Voice on" else "Voice off"
-            if (!voiceOn) stopSpeaking()
+            if (!voiceOn) { stopSpeaking(); forgetSpeech() }
         }
         val newChat = chipButton("New chat") {
-            history.clear(); saveHistory(); transcript.removeAllViews(); stopSpeaking()
+            history.clear(); saveHistory(); transcript.removeAllViews(); stopSpeaking(); forgetSpeech()
             note("New chat. What can I do for you?")
         }
         val files = chipButton("Files") { showFiles() }
@@ -222,8 +222,8 @@ class MainActivity : Activity() {
         if (base.isEmpty()) askForAddress()
     }
 
-    override fun onResume() { super.onResume(); ui.post(poll); resumePending() }
-    override fun onPause() { super.onPause(); ui.removeCallbacks(poll) }
+    override fun onResume() { super.onResume(); inFront = true; ui.post(poll); resumePending(); resumeSpeech() }
+    override fun onPause() { super.onPause(); inFront = false; ui.removeCallbacks(poll) }
     override fun onDestroy() {
         super.onDestroy()
         stopSpeaking()
@@ -290,6 +290,7 @@ class MainActivity : Activity() {
         busy = true
         setBusy(true)
         stopSpeaking()
+        forgetSpeech()
         bubble(t, mine = true)
         history.add(JSONObject().put("role", "user").put("content", t))
         saveHistory()
@@ -471,25 +472,68 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ her voice
 
+    // Her voice waits for you: if you've left the app (to open a file, say) when the audio is
+    // ready, it plays when you come back; if leaving cut the connection while it was being
+    // made, it's asked for again when you come back. A new message or New chat forgets it.
+    private var inFront = false
+    private var speechText: String? = null   // a reply still to be spoken
+    private var speechReady: File? = null    // its audio, made but not yet played
+    private var speechTry = 0                // bumped to forget an older reply's audio
+    private var speechAsking = false         // a request for the audio is on its way
+
     private fun speak(reply: String) {
         val clean = reply.replace(Regex("```[\\s\\S]*?```"), " I've put the code on screen. ")
             .replace(Regex("[*_#`>|\\[\\]]"), "").take(3000)
+        speechText = reply
+        speechReady = null
+        val attempt = ++speechTry
+        speechAsking = true
         io.execute {
             try {
                 val (code, bytes) = http("POST", "/v1/speech/synthesize", JSONObject().put("text", clean).toString().toByteArray(), "application/json", 120_000)
-                if (code != 200) return@execute
-                val f = File(cacheDir, "reply.wav").apply { writeBytes(bytes) }
+                if (code != 200) { ui.post { if (attempt == speechTry) { speechText = null; speechAsking = false } }; return@execute }
+                val f = File(cacheDir, "reply-$attempt.wav").apply { writeBytes(bytes) }
                 ui.post {
-                    if (!voiceOn) return@post
-                    stopSpeaking()
-                    player = MediaPlayer().apply {
-                        setDataSource(f.path)
-                        setOnCompletionListener { stopSpeaking() }
-                        prepare(); start()
-                    }
+                    if (attempt != speechTry || !voiceOn) { f.delete(); return@post }
+                    speechAsking = false
+                    speechReady = f
+                    if (inFront) playReady()   // otherwise onResume plays it
                 }
-            } catch (_: Exception) { /* no voice this time; the text is on screen */ }
+            } catch (_: Exception) {
+                // Usually the connection was cut because you left the app: keep speechText,
+                // and onResume asks again. (If you're still here, there's no voice this time.)
+                ui.post { if (attempt == speechTry) { speechAsking = false; if (inFront) speechText = null } }
+            }
         }
+    }
+
+    private fun playReady() {
+        val f = speechReady ?: return
+        speechReady = null
+        speechText = null
+        stopSpeaking()
+        try {
+            player = MediaPlayer().apply {
+                setDataSource(f.path)
+                setOnCompletionListener { stopSpeaking(); f.delete() }
+                prepare(); start()
+            }
+        } catch (_: Exception) { stopSpeaking() }
+    }
+
+    /** Coming back to the app: play a reply's voice that's waiting, or ask for it again. */
+    private fun resumeSpeech() {
+        if (!voiceOn) { forgetSpeech(); return }
+        if (speechReady != null) playReady()
+        else if (!speechAsking) speechText?.let { speak(it) }  // still on its way: it plays when ready
+    }
+
+    private fun forgetSpeech() {
+        speechTry++
+        speechAsking = false
+        speechText = null
+        speechReady?.delete()
+        speechReady = null
     }
 
     private fun stopSpeaking() {

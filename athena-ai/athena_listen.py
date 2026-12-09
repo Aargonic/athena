@@ -308,6 +308,22 @@ def parse(text: str, armed: bool) -> tuple[str, str]:
     return "ignore", ""
 
 
+def _distance(a: str, b: str) -> int:
+    d = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        prev, d[0] = d[0], i
+        for j in range(1, len(b) + 1):
+            cur = min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] != b[j - 1]))
+            prev, d[j] = d[j], cur
+    return d[len(b)]
+
+
+def close_to_athena(text: str) -> bool:
+    w = re.findall(r"[a-z]+", text.lower())
+    w = w[1:] if w[:1] and w[0] in ("hey", "hi", "ok", "okay", "yo") else w
+    return any(_distance(cand, "athena") <= 2 for cand in (w[0] if w else "", "".join(w[:2]), "".join(w[:3])))
+
+
 def kind_of(command: str) -> str:
     return "wake_pc" if WAKE_PC.search(command) else "chat"
 
@@ -433,6 +449,9 @@ class Listener:
             return
         what, command = parse(text, time.time() < self.armed_until)
         if what == "ignore":
+            # Never the words; only how long, and whether it began with something close to "Athena"
+            # (to tell "didn't hear me" from "misheard her name").
+            log("ignored", speech_s=round(len(seg) / RATE, 1), close_to_athena=close_to_athena(text))
             if self.dry:
                 print(f"  (ignored {len(seg) / RATE:.1f} s of speech: {text!r})")
             return

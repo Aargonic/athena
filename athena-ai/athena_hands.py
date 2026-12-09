@@ -8,7 +8,9 @@ request must be signed (HMAC-SHA256 over timestamp + one-time number + body).
 What Athena can do, by risk level
   look     (no pop-up)  system_info, installed_apps, processes, startup_items, updates,
                         list_apps, list_folder
-  everyday (no pop-up)  open_app, close_app (polite), media, lock, open_folder
+  everyday (no pop-up)  open_app, close_app (polite), media, lock, open_folder,
+                        make_file (a NEW Word/Excel/PowerPoint file in Documents\\Athena only,
+                        never overwriting; athena_files.py)
   change   (pop-up)     open_url, kill_app, sleep, restart, shutdown, run_script,
                         install / upgrade / uninstall (winget, restore point first)
 
@@ -58,7 +60,7 @@ POPUP_ARM_MS = 1500      # buttons stay disabled this long, so a stray Enter/cli
 
 LOOK = {"system_info", "installed_apps", "processes", "startup_items", "updates", "list_apps", "list_folder",
         "capabilities", "check"}
-EVERYDAY = {"open_app", "close_app", "media", "lock", "open_folder"}
+EVERYDAY = {"open_app", "close_app", "media", "lock", "open_folder", "make_file"}
 CHANGE = {"open_url", "kill_app", "sleep", "restart", "shutdown", "run_script", "install", "upgrade", "uninstall"}
 
 
@@ -674,6 +676,33 @@ def open_folder(p: dict) -> str:
     return f"Opened {path}."
 
 
+def make_file(p: dict) -> str:
+    """A new Word, Excel or PowerPoint file from Athena's Markdown, in Documents\\Athena only.
+    Never overwrites (a "(2)" name is used); formulas are checked (athena_files.py)."""
+    import athena_files
+
+    folder = Path(user_folders().get("Documents") or Path.home() / "Documents") / "Athena"
+    if not inside_allowed(str(folder.parent)):
+        return f"'{folder}' isn't inside the folders Athena may change (see hands-folders.txt)."
+    try:
+        path, summary = athena_files.make(p.get("kind", ""), p.get("name", ""), p.get("content", ""), folder)
+    except ValueError as e:
+        return f"Couldn't make the file: {e}"
+    except Exception as e:  # a library error: report it, keep nothing half-written
+        return f"Error: couldn't make the file ({type(e).__name__}: {e})"
+    _note(f"file exists: {path}", path.is_file(), f"{round(path.stat().st_size / 1024, 1)} KB" if path.is_file() else "")
+    try:
+        _note("file opens again", True, athena_files.reopen_check(path, athena_files.ALIASES.get(
+            str(p.get("kind", "")).lower(), str(p.get("kind", "")).lower())))
+    except Exception as e:
+        _note("file opens again", False, f"{type(e).__name__}: {e}")
+    opened = ""
+    if str(p.get("open", "")).lower() in ("true", "1", "yes"):
+        os.startfile(path)
+        opened = " Opened it on the PC."
+    return f"Made {path} ({summary}).{opened}"
+
+
 # ------------------------------------------------------------------ changes (pop-up)
 def open_url(p: dict, ctx: dict) -> str:
     url = str(p.get("url", ""))
@@ -944,6 +973,7 @@ OUTCOMES = [  # (status, start of the result text, fix)
     ("not_found", "No app called", "Call list_apps to see what can be opened."),
     ("not_found", "No open window", ""),
     ("not_found", "Not found:", ""),
+    ("invalid", "Couldn't make the file", "Fix what the result says and call again; nothing was saved."),
     ("invalid", "That isn't a valid", "Give just the program name, e.g. \"chrome\"."),
     ("invalid", "key must be one of", "Use one of the keys listed."),
     ("invalid", "Give ", "Give the parameter the result asks for."),
@@ -977,7 +1007,7 @@ LOOK_FUNCS = {"system_info": system_info, "installed_apps": installed_apps, "pro
               "startup_items": startup_items, "updates": updates, "list_apps": list_apps,
               "list_folder": list_folder, "capabilities": capabilities, "check": check}
 EVERYDAY_FUNCS = {"open_app": open_app, "close_app": close_app, "media": media, "lock": lock,
-                  "open_folder": open_folder}
+                  "open_folder": open_folder, "make_file": make_file}
 
 
 def act(req: dict) -> str:
@@ -1052,7 +1082,10 @@ class Handler(BaseHTTPRequestHandler):
             result = f"Error: {e}"
         result = str(result)
         info = outcome(str(req.get("action", "")), result)
-        log({"event": "act", "action": req.get("action"), "params": req.get("params"),
+        params = req.get("params")
+        if isinstance(params, dict) and isinstance(params.get("content"), str):  # a whole document: log its size
+            params = {**params, "content": f"<{len(params['content'])} characters>"}
+        log({"event": "act", "action": req.get("action"), "params": params,
              "user_words": req.get("user_words"), "reason": req.get("reason"),
              "result": clip(result, 400), "status": info["status"],
              **({"verified": info["verified"]} if "verified" in info else {}),

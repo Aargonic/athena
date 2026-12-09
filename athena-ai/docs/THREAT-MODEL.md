@@ -84,6 +84,7 @@ The flows that matter most:
 | E2 | Installs | A malicious package through winget runs with *your* rights (and may elevate via UAC) | Pop-up shows the package and publisher; a restore point first; only ids you named | **You** (judgement) — the biggest residual risk |
 | E3 | Look/everyday actions | Code injection into the PowerShell that runs as you | Fixed scripts; values passed as environment variables, never pasted into code | our code |
 | E4 | Compromised NUC | Holds the key, so can sign anything | Look/everyday actions work without a pop-up (privacy, nuisance); every change still needs your pop-up | **You** (pop-up) |
+| E5 | make_file (everyday, no pop-up) | A file planted through Athena: a spreadsheet formula that runs a program (DDE) or fetches the web, a document that overwrites yours, a file outside your folders | Runs as you, but in our code only: new files in Documents\Athena only, never overwriting ("(2)" names); .docx/.xlsx/.pptx built from text (no macros, links or embedded objects); Excel formulas kept only if every function is on a safe list and every name is a cell reference (no \|, [ ], ://, defined names), else stored as text; content logged as its size only | our code (athena_files.py) |
 
 ## Guarantees, plainly
 

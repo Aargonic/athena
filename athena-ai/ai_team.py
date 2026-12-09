@@ -408,6 +408,40 @@ def build_server():
         return capabilities_report()
 
     @mcp.tool()
+    def make_file(kind: str, name: str, content: str, user_words: str, open: bool = False) -> str:
+        """Make a real Word, Excel or PowerPoint file for your user, saved on their gaming PC in
+        Documents\\Athena (a new file every time; nothing is overwritten). Use it when they ask
+        for a document, spreadsheet, tracker, table, CV, plan, presentation or slides as a file.
+        kind: "word" | "excel" | "powerpoint". name: the file name, without the extension.
+        content: the WHOLE file written in Markdown, complete and finished (never a summary or
+        "...", never placeholders like [Your name] unless the user asked for a template):
+          word: # Title, ## Headings, paragraphs, - bullets, 1. numbered, | tables |,
+                **bold**, *italic*; a line with just --- starts a new page.
+          excel: one Markdown table per sheet, with a ## heading above it as the sheet's name;
+                the first row is the header. Write numbers plainly (1200, 3.5, 15%, R 1200,
+                2026-12-09) so they become real numbers and dates. Formulas like =SUM(D2:D9),
+                =COUNTIF(C:C,"Open") work; links and web functions are stored as text. In
+                totals and summaries use whole columns (C:C, 'Sheet name'!F:F), so rows the
+                user adds later are counted too.
+          powerpoint: # Title then a subtitle line = the title slide; each ## Heading starts a
+                slide (### is just a bold line on that slide, so give each slide ONE ##
+                heading; make exactly as many ## slides as the user asked for); - bullets
+                (indent two spaces for sub-points), at most ~6 per slide; one
+                | table | per slide; a line "Notes: ..." = speaker notes.
+        Facts and figures: use only ones you are sure of or found with web_search in this
+        conversation. Never invent statistics, percentages or prices to fill a slide or
+        table; leave them out, or mark them clearly as examples (e.g. "Example: 20%").
+        user_words (required): the user's own words that asked for this, quoted exactly.
+        open: true only if the user asked to open or see it now (it opens on the PC screen).
+        The result starts with STATUS:. Only say it's made when STATUS is done, and tell the
+        user where it is (the path in the result)."""
+        import re
+        # Opening it on the PC screen only when the user's own words ask to see or open it.
+        open = bool(open) and bool(re.search(r"\b(open|show|display|pull (it )?up)\b", user_words, re.IGNORECASE))
+        return pc_control_action("make_file", user_words, f"Make a {kind} file: {name}",
+                                 {"kind": kind, "name": name, "content": content, "open": open})
+
+    @mcp.tool()
     def pc_control(action: str, user_words: str, reason: str = "", params: dict | None = None,
                    path: str = "", name: str = "", script: str = "", key: str = "", url: str = "",
                    id: str = "", times: int = 0) -> str:

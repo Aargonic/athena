@@ -41,7 +41,7 @@ if (Test-Path $cfgPath) {
 
 foreach ($name in "config.toml", "SOUL.md", "USER.md", "MEMORY.md", "ai_team.py", "athena.ps1",
                   "athena_library.py", "athena_brief.py", "athena_router.py", "athena_app.pyw",
-                  "athena_hands.py", "athena_link.py") { Install-File $name }
+                  "athena_hands.py", "athena_files.py", "athena_link.py") { Install-File $name }
 
 $cfg = Get-Content $cfgPath -Raw
 if ($keepModel) { $cfg = $cfg -replace '(?m)^(\s*default_model\s*=\s*)"[^"]+"', "`$1`"$keepModel`"" }

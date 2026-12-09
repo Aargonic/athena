@@ -1,0 +1,381 @@
+"""Athena's ears on the NUC: say "Athena, ..." in the room and she acts, even when the PC is off.
+
+    python athena_listen.py                 run (the athena-listen service does this)
+    python athena_listen.py --test a.wav    run a recording through the same steps, act on nothing
+
+How it works, all on the NUC (nothing leaves the house, nothing is saved):
+  1. The RØDE mic is read with `arecord` (16 kHz mono).
+  2. Silero voice detection (bundled with faster-whisper) finds where speech starts and stops.
+  3. Each stretch of speech is written down by faster-whisper (the "base" model, on 4 CPU threads).
+  4. Only speech that STARTS with "Athena" (or "Hey Athena") counts; everything else is dropped.
+     Saying just "Athena" and pausing works too: the next thing you say in 8 s is the command.
+  5. "Switch on / wake the PC" is handled right here (Wake-on-LAN, the same as her gaming_pc tool),
+     so it works in a second even when the PC is off. Anything else goes to her server like a chat
+     message, and she can use her tools.
+  6. Her answer is spoken through a speaker if one is set in listen.json ("out"); without one she
+     acts silently.
+
+Privacy: audio is never written to disk, and the log (logs/listen.log) has times and kinds of
+events only, never what was said. To turn the microphone off completely:
+    touch ~/.openjarvis/LISTEN_OFF        (remove the file to turn it back on)
+
+Settings, all optional, in ~/.openjarvis/listen.json:
+    {"mic": "plughw:CARD=MeC,DEV=0", "out": "", "model": "base", "threads": 4}
+    out: an ALSA device for her voice, e.g. "plughw:CARD=PCH,DEV=0" (the NUC's jack); "" = silent.
+"""
+from __future__ import annotations
+
+import datetime
+import http.client
+import io
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import wave
+from pathlib import Path
+
+import numpy as np
+
+HOME = Path.home()
+OJ = HOME / ".openjarvis"
+LOG = OJ / "logs" / "listen.log"
+OFF_FILE = OJ / "LISTEN_OFF"
+SETTINGS = OJ / "listen.json"
+KEY_FILE = HOME / ".config" / "athena" / "server.key"
+SERVER = ("127.0.0.1", 8000)
+
+RATE = 16000
+CHUNK = 512                  # 32 ms: what Silero expects at 16 kHz
+CONTEXT = 64
+START_P, END_P = 0.5, 0.35   # speech probability to start / keep a segment
+END_SILENCE = 0.7            # seconds of quiet that end a segment
+PRE_ROLL = 0.3               # seconds kept from before speech started
+MAX_SEGMENT = 12.0
+MIN_SEGMENT = 0.4
+ARMED_FOR = 8.0              # after a bare "Athena", seconds to wait for the command
+
+WAKE = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|yo)\W+)?(?:athena|athina|atheena|a thena|athene|atena)\b[\s,.!?:;-]*(.*)$",
+                  re.IGNORECASE | re.DOTALL)
+WAKE_PC = re.compile(
+    r"\b(?:switch|turn|power|boot|start|fire)\s*(?:on|up)\b.*\b(?:pc|computer|gaming|desktop)\b"
+    r"|\b(?:pc|computer|gaming pc|desktop)\b.*\b(?:on|up)\b"
+    r"|\bwake\b.*\b(?:pc|computer|desktop)\b", re.IGNORECASE)
+
+
+def settings() -> dict:
+    s = {"mic": "plughw:CARD=MeC,DEV=0", "out": "", "model": "base", "threads": 4}
+    try:
+        s.update(json.loads(SETTINGS.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return s
+
+
+DRY = False   # --test: print, log nothing, act on nothing
+
+
+def log(event: str, **fields) -> None:
+    """Times and kinds of events only; never what was said."""
+    if DRY:
+        return
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "event": event, **fields}
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+# ------------------------------------------------------------------ hearing
+class Vad:
+    """Silero voice detection, one 32 ms chunk at a time (faster-whisper's bundled model)."""
+
+    def __init__(self):
+        import onnxruntime
+        from faster_whisper.vad import get_assets_path
+        opts = onnxruntime.SessionOptions()
+        opts.inter_op_num_threads = opts.intra_op_num_threads = 1
+        opts.log_severity_level = 4
+        self.session = onnxruntime.InferenceSession(os.path.join(get_assets_path(), "silero_vad_v6.onnx"),
+                                                    providers=["CPUExecutionProvider"], sess_options=opts)
+        self.reset()
+
+    def reset(self) -> None:
+        self.h = np.zeros((1, 1, 128), dtype="float32")
+        self.c = np.zeros((1, 1, 128), dtype="float32")
+        self.context = np.zeros((1, CONTEXT), dtype="float32")
+
+    def __call__(self, chunk: np.ndarray) -> float:
+        x = np.concatenate([self.context, chunk.reshape(1, CHUNK)], axis=1)
+        out, self.h, self.c = self.session.run(None, {"input": x, "h": self.h, "c": self.c})
+        self.context = chunk.reshape(1, CHUNK)[:, -CONTEXT:]
+        return float(np.asarray(out).reshape(-1)[0])
+
+
+class Segmenter:
+    """Turns a stream of chunks into stretches of speech."""
+
+    def __init__(self, vad: Vad):
+        self.vad = vad
+        self.pre: list[np.ndarray] = []
+        self.speech: list[np.ndarray] | None = None
+        self.quiet = 0
+
+    def reset(self) -> None:
+        self.vad.reset()
+        self.pre, self.speech, self.quiet = [], None, 0
+
+    def feed(self, chunk: np.ndarray) -> np.ndarray | None:
+        p = self.vad(chunk)
+        if self.speech is None:
+            self.pre = (self.pre + [chunk])[-int(PRE_ROLL * RATE / CHUNK):]
+            if p >= START_P:
+                self.speech, self.quiet = self.pre + [chunk], 0
+            return None
+        self.speech.append(chunk)
+        self.quiet = 0 if p >= END_P else self.quiet + 1
+        too_long = len(self.speech) * CHUNK / RATE >= MAX_SEGMENT
+        if self.quiet * CHUNK / RATE >= END_SILENCE or too_long:
+            seg = np.concatenate(self.speech)
+            self.speech, self.pre, self.quiet = None, [], 0
+            if too_long:
+                self.vad.reset()
+            return seg if len(seg) / RATE >= MIN_SEGMENT else None
+        return None
+
+
+class Ears:
+    def __init__(self, cfg: dict):
+        from faster_whisper import WhisperModel
+        self.model = WhisperModel(cfg["model"], device="cpu", compute_type="int8", cpu_threads=int(cfg["threads"]))
+
+    def write_down(self, audio: np.ndarray) -> str:
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=1, vad_filter=False,
+                                            condition_on_previous_text=False, initial_prompt="Athena,")
+        return " ".join(s.text.strip() for s in segments).strip()
+
+
+# ------------------------------------------------------------------ acting
+def server_key() -> str:
+    return KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else ""
+
+
+def server(method: str, path: str, body: dict | None = None, timeout: float = 330) -> tuple[int, bytes]:
+    c = http.client.HTTPConnection(*SERVER, timeout=timeout)
+    try:
+        headers = {"Authorization": "Bearer " + server_key()}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        c.request(method, path, body=data, headers=headers)
+        r = c.getresponse()
+        return r.status, r.read()
+    finally:
+        c.close()
+
+
+class Mouth:
+    """Speaks through a speaker if one is set; silent otherwise. The mic is muted while she talks."""
+
+    def __init__(self, cfg: dict):
+        self.out = cfg.get("out") or ""
+        self.talking = threading.Event()
+
+    def say(self, text: str) -> None:
+        if not self.out or not text.strip():
+            return
+        try:
+            code, wav = server("POST", "/v1/speech/synthesize", {"text": re.sub(r"[*_#`>|\[\]]", "", text)[:3000]}, timeout=120)
+            if code != 200:
+                return
+            self.talking.set()
+            subprocess.run(["aplay", "-q", "-D", self.out, "-"], input=wav, timeout=300, check=False)
+        except (OSError, subprocess.SubprocessError, http.client.HTTPException):
+            pass
+        finally:
+            time.sleep(0.3)   # let the room go quiet before listening again
+            self.talking.clear()
+
+
+class Brain:
+    """Hands each command to Athena, with the last few minutes of voice conversation."""
+
+    def __init__(self):
+        self.history: list[dict] = []
+        self.last = 0.0
+        self.model = ""
+
+    def ask(self, text: str) -> str:
+        if time.time() - self.last > 300:
+            self.history = []
+        if not self.model:
+            code, b = server("GET", "/v1/info", timeout=10)
+            self.model = json.loads(b).get("model", "") if code == 200 else ""
+        self.history.append({"role": "user", "content": text})
+        msgs = [{"role": "system", "content": "Your user said this out loud in the room, through the microphone on "
+                                                "the NUC; they may not be at a screen. Answer in one or two short "
+                                                "spoken sentences."}] + self.history[-8:]
+        code, b = server("POST", "/v1/chat/completions", {"model": self.model, "messages": msgs, "stream": False})
+        reply = json.loads(b)["choices"][0]["message"].get("content", "").strip() if code == 200 else ""
+        if reply:
+            self.history.append({"role": "assistant", "content": reply})
+        self.last = time.time()
+        return reply
+
+
+def wake_pc() -> str:
+    sys.path.insert(0, str(OJ))
+    from ai_team import gaming_pc_action   # Wake-on-LAN, the same code as her gaming_pc tool
+    return gaming_pc_action("wake")
+
+
+# ------------------------------------------------------------------ the loop
+def parse(text: str, armed: bool) -> tuple[str, str]:
+    """('ignore' | 'armed' | 'command', command text)."""
+    m = WAKE.match(text)
+    if m:
+        rest = m.group(1).strip(" .,!?")
+        return ("command", rest) if rest else ("armed", "")
+    if armed and text.strip(" .,!?"):
+        return "command", text.strip(" .,!?")
+    return "ignore", ""
+
+
+def kind_of(command: str) -> str:
+    return "wake_pc" if WAKE_PC.search(command) else "chat"
+
+
+class Listener:
+    def __init__(self, cfg: dict, dry: bool = False):
+        self.cfg, self.dry = cfg, dry
+        self.ears = Ears(cfg)
+        self.seg = Segmenter(Vad())
+        self.mouth = Mouth(cfg)
+        self.brain = Brain()
+        self.armed_until = 0.0
+        self.work: queue.Queue = queue.Queue(maxsize=4)
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def feed(self, chunk_i16: np.ndarray) -> None:
+        if self.mouth.talking.is_set():
+            self.seg.reset()   # don't hear herself
+            return
+        seg = self.seg.feed(chunk_i16.astype("float32") / 32768.0)
+        if seg is not None:
+            try:
+                self.work.put_nowait(seg)
+            except queue.Full:
+                log("dropped", reason="busy")
+
+    def _worker(self) -> None:
+        while True:
+            seg = self.work.get()
+            try:
+                self.handle(seg)
+            except Exception as e:  # keep listening whatever happens
+                log("error", what=type(e).__name__)
+            finally:
+                self.work.task_done()
+
+    def handle(self, seg: np.ndarray) -> None:
+        t0 = time.time()
+        text = self.ears.write_down(seg)
+        heard = time.time() - t0
+        what, command = parse(text, time.time() < self.armed_until)
+        if what == "ignore":
+            if self.dry:
+                print(f"  (ignored {len(seg) / RATE:.1f} s of speech: {text!r})")
+            return
+        if what == "armed":
+            self.armed_until = time.time() + ARMED_FOR
+            log("wake", seconds=round(heard, 2))
+            if self.dry:
+                print(f"  wake word alone: {text!r} -> listening for the command")
+            return
+        self.armed_until = 0.0
+        kind = kind_of(command)
+        log("command", kind=kind, speech_s=round(len(seg) / RATE, 1), write_down_s=round(heard, 2))
+        if self.dry:
+            print(f"  COMMAND ({kind}) heard in {heard:.2f} s: {command!r}")
+            return
+        t1 = time.time()
+        if kind == "wake_pc":
+            self.mouth.say("Waking the PC.")
+            result = wake_pc()
+            log("done", kind=kind, seconds=round(time.time() - t1, 1), ok="awake" in result or "already on" in result)
+            if "already on" in result:
+                self.mouth.say("The PC is already on.")
+            elif "awake" in result:
+                self.mouth.say("The PC is on.")
+            else:
+                self.mouth.say("I sent the wake signal, but the PC hasn't answered yet.")
+            return
+        reply = self.brain.ask(command)
+        log("done", kind=kind, seconds=round(time.time() - t1, 1), ok=bool(reply), spoken=bool(self.mouth.out))
+        self.mouth.say(reply)
+
+
+def run() -> None:
+    cfg = settings()
+    lis = Listener(cfg)
+    log("start", model=cfg["model"], speaker=bool(cfg.get("out")))
+    while True:
+        if OFF_FILE.exists():
+            log("mic_off")
+            while OFF_FILE.exists():
+                time.sleep(1)
+            log("mic_on")
+        rec = subprocess.Popen(["arecord", "-q", "-D", cfg["mic"], "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        lis.seg.reset()
+        last_off_check = time.time()
+        try:
+            while True:
+                data = rec.stdout.read(CHUNK * 2)
+                if len(data) < CHUNK * 2:
+                    err = (rec.stderr.read() or b"").decode(errors="replace").strip()[:200]
+                    log("mic_lost", detail=err)
+                    break
+                lis.feed(np.frombuffer(data, dtype="<i2"))
+                if time.time() - last_off_check > 1:
+                    last_off_check = time.time()
+                    if OFF_FILE.exists():
+                        break
+        finally:
+            rec.kill()
+            rec.wait()
+        time.sleep(2)   # the mic was unplugged or turned off: try again shortly
+
+
+def test(path: str) -> None:
+    """Run a WAV recording through the same steps; prints what would happen, does nothing."""
+    global DRY
+    DRY = True
+    with wave.open(path) as w:
+        rate, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    a = np.frombuffer(raw, dtype={2: "<i2", 4: "<i4"}[width]).astype("float32")
+    a = a.reshape(-1, ch).mean(axis=1) / (32768.0 if width == 2 else 2147483648.0)
+    if rate != RATE:   # simple resampling is enough for speech
+        a = np.interp(np.arange(0, len(a), rate / RATE), np.arange(len(a)), a)
+    a = np.concatenate([np.zeros(RATE // 2), a, np.zeros(RATE)])   # quiet before and after
+    a = a[: len(a) // CHUNK * CHUNK]
+    lis = Listener(settings(), dry=True)
+    t0 = time.time()
+    for i in range(0, len(a), CHUNK):
+        lis.feed((a[i:i + CHUNK] * 32767).astype("<i2"))
+        if lis.work.full():
+            lis.work.join()   # a file is read faster than real time: let the worker keep up
+    lis.work.join()
+    print(f"done: {len(a) / RATE:.1f} s of audio in {time.time() - t0:.1f} s")
+
+
+if __name__ == "__main__":
+    if "--test" in sys.argv:
+        test(sys.argv[sys.argv.index("--test") + 1])
+    else:
+        run()

@@ -321,6 +321,7 @@ class Listener:
         self.brain = Brain()
         self.armed_until = 0.0
         self.armed_seg: np.ndarray | None = None
+        self.retry: tuple[np.ndarray, float] | None = None   # a near miss, judged again with the next try
         self.ptt_lock = threading.Lock()      # one HUD request at a time
         self.ptt_until = 0.0                  # while > now, the next speech goes to the HUD
         self.ptt_reset = False
@@ -373,6 +374,30 @@ class Listener:
         s = similarity(vid.embed(audio), vp["vector"])
         return s >= vp["threshold"], s
 
+    NEAR = 0.10        # this far under the cut-off counts as "maybe you": ask again
+    RETRY_FOR = 30.0   # seconds a near miss is kept to judge together with the next try
+
+    def voice_check(self, audio: np.ndarray) -> tuple[str, float]:
+        """'you' | 'again' (near miss: ask to repeat; the next try is judged together with this one) | 'no'."""
+        if not self.voice:
+            return "you", 1.0
+        from athena_voice import learn, similarity
+        vid, vp = self.voice
+        retry = self.retry if self.retry and time.time() - self.retry[1] < self.RETRY_FOR else None
+        self.retry = None
+        e = vid.embed(audio)
+        s = similarity(e, vp["vector"])
+        if retry is not None and s < vp["threshold"]:
+            s = max(s, similarity(vid.embed(np.concatenate([retry[0], audio])), vp["vector"]))
+        if s >= vp["threshold"]:
+            if learn(vp, e, similarity(e, vp["vector"])):
+                log("voice_learned", times=vp["learned"])
+            return "you", s
+        if retry is None and s >= vp["threshold"] - self.NEAR:
+            self.retry = (audio, time.time())
+            return "again", s
+        return "no", s
+
     def listen_once(self, wait: float = 15.0) -> dict:
         """The HUD's mic button: the next thing said (no "Athena" needed), if it's your voice."""
         if not self.ptt_lock.acquire(blocking=False):
@@ -400,9 +425,10 @@ class Listener:
             said = (m.group(1) if m else text).strip(" ,")
             if not said.strip(" .,!?"):
                 return   # just "Athena" or a noise: keep waiting
-            you, likeness = self.is_you(seg)
-            log("hud_listen", you=you, likeness=round(likeness, 2) if self.voice else None, write_down_s=round(heard, 2))
-            self.ptt_result = {"text": said, "you": True} if you else {"error": "not_you"}
+            verdict, likeness = self.voice_check(seg)
+            log("hud_listen", voice=verdict, likeness=round(likeness, 2) if self.voice else None, write_down_s=round(heard, 2))
+            self.ptt_result = ({"text": said, "you": True} if verdict == "you"
+                               else {"error": "again" if verdict == "again" else "not_you"})
             self.ptt_done.set()
             return
         what, command = parse(text, time.time() < self.armed_until)
@@ -420,8 +446,16 @@ class Listener:
         self.armed_until = 0.0
         said = seg if WAKE.match(text) or self.armed_seg is None else np.concatenate([self.armed_seg, seg])
         self.armed_seg = None
-        you, likeness = self.is_you(said)
-        if not you:
+        verdict, likeness = self.voice_check(said)
+        if verdict == "again":
+            log("voice_unsure", likeness=round(likeness, 2))
+            if self.dry:
+                print(f"  NOT SURE IT'S YOU ({likeness:.2f}), asking again: {command!r}")
+                return
+            self.armed_until = time.time() + ARMED_FOR   # the repeat needn't start with "Athena"
+            self.mouth.say("Sorry, I didn't quite catch that. Say it again?")
+            return
+        if verdict == "no":
             log("unknown_voice", likeness=round(likeness, 2))
             if self.dry:
                 print(f"  NOT YOUR VOICE ({likeness:.2f}), ignored: {command!r}")

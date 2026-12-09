@@ -110,9 +110,36 @@ def load_voiceprint() -> dict | None:
     try:
         d = json.loads(VOICEPRINT.read_text(encoding="utf-8"))
         d["vector"] = np.asarray(d["embedding"], dtype=np.float32)
+        d["original"] = np.asarray(d.get("enrolled", d["embedding"]), dtype=np.float32)
         return d
     except (OSError, ValueError, KeyError):
         return None
+
+
+LEARN_FROM = 0.55     # only commands that are clearly you teach the voiceprint
+LEARN_RATE = 0.05     # each one moves it 5% of the way
+ANCHOR = 0.80         # it never drifts far from the enrolled voice (similarity to it stays >= this)
+
+
+def learn(vp: dict, e: np.ndarray, score: float) -> bool:
+    """Nudge the voiceprint toward how you sound day to day (numbers only; nothing recorded).
+    Updates vp in place and on disk. Returns True if it learned."""
+    if score < LEARN_FROM or similarity(e, vp["original"]) < LEARN_FROM:
+        return False
+    v = (1 - LEARN_RATE) * vp["vector"] + LEARN_RATE * e
+    v = v / np.linalg.norm(v)
+    if similarity(v, vp["original"]) < ANCHOR:
+        return False
+    vp["vector"] = v.astype(np.float32)
+    vp["learned"] = int(vp.get("learned", 0)) + 1
+    d = {k: val for k, val in vp.items() if k not in ("vector", "original")}
+    d["enrolled"] = [round(float(x), 6) for x in vp["original"]]
+    d["embedding"] = [round(float(x), 6) for x in v]
+    tmp = VOICEPRINT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(VOICEPRINT)
+    return True
 
 
 def similarity(a: np.ndarray, b: np.ndarray) -> float:

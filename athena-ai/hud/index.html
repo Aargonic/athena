@@ -438,7 +438,7 @@ async function listenAtNuc() {
     const j = await r.json();
     if (j.text) { ask(j.text); return; }
     setState("idle");
-    caption({ nothing: "I didn't hear anything.", not_you: "That didn't sound like you, so I'm ignoring it.",
+    caption({ nothing: "I didn't hear anything.", again: "I'm not sure that was you. Click the mic and say it again.", not_you: "That didn't sound like you, so I'm ignoring it.",
               busy: "I'm already listening.", mic_off: "The NUC's microphone is switched off." }[j.error]
             || "I couldn't listen through the NUC's mic.");
   } catch (e) { setState("idle"); caption("I can't reach the NUC's microphone."); }

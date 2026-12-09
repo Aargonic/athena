@@ -59,7 +59,7 @@ CLOCK_SKEW = 60          # seconds a signed request stays valid
 POPUP_ARM_MS = 1500      # buttons stay disabled this long, so a stray Enter/click can't approve
 
 LOOK = {"system_info", "installed_apps", "processes", "startup_items", "updates", "list_apps", "list_folder",
-        "capabilities", "check"}
+        "capabilities", "check", "made_files", "fetch_made_file"}
 EVERYDAY = {"open_app", "close_app", "media", "lock", "open_folder", "make_file"}
 CHANGE = {"open_url", "kill_app", "sleep", "restart", "shutdown", "run_script", "install", "upgrade", "uninstall"}
 
@@ -607,6 +607,41 @@ def list_folder(p: dict) -> str:
               env={"ATHENA_PATH": path})
 
 
+MADE_TYPES = {".docx", ".xlsx", ".pptx"}
+MAX_FETCH = 20 * 1024 * 1024
+
+
+def _made_folder() -> Path:
+    return Path(user_folders().get("Documents") or Path.home() / "Documents") / "Athena"
+
+
+def made_files(_: dict) -> str:
+    """The files Athena made (Documents\\Athena), newest first, as JSON: for the phone app's Files list."""
+    folder = _made_folder()
+    if not folder.is_dir():
+        return "[]"
+    items = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in MADE_TYPES]
+    items.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    return json.dumps([{"name": f.name, "kb": round(f.stat().st_size / 1024, 1),
+                        "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime))}
+                       for f in items[:100]])
+
+
+def fetch_made_file(p: dict) -> str:
+    """One file Athena made, as base64, for downloading to the phone. Only a plain file name in
+    Documents\\Athena, only .docx/.xlsx/.pptx, at most 20 MB."""
+    import base64 as b64
+    name = str(p.get("name", ""))
+    if not name or name != Path(name).name or name in (".", "..") or Path(name).suffix.lower() not in MADE_TYPES:
+        return "That isn't a valid file name (only a Word, Excel or PowerPoint file Athena made)."
+    f = _made_folder() / name
+    if not f.is_file():
+        return f"Not found: {name}"
+    if f.stat().st_size > MAX_FETCH:
+        return f"Refused: {name} is over 20 MB."
+    return "FILE " + b64.b64encode(f.read_bytes()).decode()
+
+
 # ------------------------------------------------------------------ everyday
 def _find_app(name: str) -> Path | None:
     apps = _start_menu_apps()
@@ -1005,7 +1040,8 @@ def outcome(action: str, text: str) -> dict:
 # ------------------------------------------------------------------ dispatch
 LOOK_FUNCS = {"system_info": system_info, "installed_apps": installed_apps, "processes": processes,
               "startup_items": startup_items, "updates": updates, "list_apps": list_apps,
-              "list_folder": list_folder, "capabilities": capabilities, "check": check}
+              "list_folder": list_folder, "capabilities": capabilities, "check": check,
+              "made_files": made_files, "fetch_made_file": fetch_made_file}
 EVERYDAY_FUNCS = {"open_app": open_app, "close_app": close_app, "media": media, "lock": lock,
                   "open_folder": open_folder, "make_file": make_file}
 

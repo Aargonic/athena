@@ -13,14 +13,22 @@ gateway then:
   - keeps each chat reply in memory for 30 minutes under the id the app sends
     (X-Athena-Reply-Id), so a reply still reaches you if you left the app and Android dropped
     the connection: the app asks GET /v1/reply/<id> when you come back (202 = still thinking);
-  - logs every call (time, path, status, seconds; never message text) to logs/phone.log.
+  - lists and downloads the files Athena made (Word/Excel/PowerPoint in Documents\\Athena on the
+    PC): GET /v1/files and GET /v1/files/<name>, fetched from her hands on the PC with a signed
+    request (the same key and signing as her own pc_control calls);
+  - logs every call (time, path, status, seconds; never message text or file names) to logs/phone.log.
 Nothing else on her server is reachable this way. To cut off a lost phone, remove it from your
 Tailscale admin page (login.tailscale.com/admin/machines).
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import http.client
 import json
+import secrets
+import urllib.parse
 import mimetypes
 import re
 import threading
@@ -40,6 +48,11 @@ CALLS = {("GET", "/v1/info"), ("POST", "/v1/chat/completions"),
          ("POST", "/v1/speech/synthesize"), ("POST", "/v1/speech/transcribe")}
 STATIC = {"/athena-mark.png", "/athena-mark-gold.png", "/athena-crest.svg", "/athena.ico"}
 APK = HOME / ".openjarvis" / "app" / "Athena.apk"
+HANDS = ("192.168.50.1", 8765)
+HANDS_TOKEN = HOME / ".config" / "athena" / "hands.token"
+FILE_TYPES = {".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
 MAX_BODY = 25 * 1024 * 1024  # a spoken message is well under this
 REPLY_ID = re.compile(r"[0-9a-f]{32}")
 KEEP_SECONDS = 30 * 60
@@ -83,6 +96,27 @@ def kept_reply(key: tuple[str, str]) -> tuple[bool, tuple[int, bytes, str] | Non
             del _replies[key]
             hit = None
     return (hit is not None, hit[1] if hit else None)
+
+
+def hands(action: str, params: dict, timeout: float = 60) -> dict:
+    """Ask Athena's hands on the PC (look actions only), signed like ai_team.pc_control_action."""
+    token = HANDS_TOKEN.read_text(encoding="utf-8").strip() if HANDS_TOKEN.exists() else ""
+    if not token:
+        raise OSError("no hands token on the NUC")
+    body = json.dumps({"action": action, "params": params, "user_words": "", "reason": "phone app"}).encode()
+    ts, nonce = str(int(time.time())), secrets.token_hex(16)
+    sig = hmac.new(token.encode(), f"{ts}\n{nonce}\n".encode() + body, hashlib.sha256).hexdigest()
+    c = http.client.HTTPConnection(*HANDS, timeout=timeout)
+    try:
+        c.request("POST", "/act", body=body, headers={"Content-Type": "application/json", "X-Athena-Time": ts,
+                                                      "X-Athena-Nonce": nonce, "X-Athena-Sig": sig})
+        r = c.getresponse()
+        data = r.read()
+        if r.status != 200:
+            raise OSError(f"the PC answered {r.status}")
+        return json.loads(data)
+    finally:
+        c.close()
 
 
 def log(line: str) -> None:
@@ -144,6 +178,9 @@ class Gateway(BaseHTTPRequestHandler):
                 else:
                     status = reply[0]
                     self._send(*reply)
+            elif method == "GET" and (path == "/v1/files" or path.startswith("/v1/files/")):
+                status = self._files(path)
+                path = "/v1/files" if path == "/v1/files" else "/v1/files/<file>"  # no file names in the log
             elif method == "GET" and path == "/brain/athena/brain":
                 status = self._forward(ROUTER_STATUS, "GET", "/athena/brain", None, {}, timeout=5)
             elif (method, path) in CALLS:
@@ -181,6 +218,44 @@ class Gateway(BaseHTTPRequestHandler):
         finally:
             log(json.dumps({"at": round(t0, 3), "who": who.split("@")[0], "via": "app" if (self.headers.get("User-Agent") or "").startswith("Dalvik/") else "web", "method": method, "path": path,
                             "status": status, "seconds": round(time.time() - t0, 3)}))
+
+    def _files(self, path: str) -> int:
+        """The phone app's Files list and downloads. The files stay on the PC; if it's off, say so."""
+        try:
+            if path == "/v1/files":
+                reply = hands("made_files", {}, timeout=20)
+                result = str(reply.get("result", ""))
+                if not result.startswith("["):
+                    self._send(502, json.dumps({"detail": result[:300]}).encode(), "application/json")
+                    return 502
+                self._send(200, result.encode(), "application/json")
+                return 200
+            name = urllib.parse.unquote(path[len("/v1/files/"):])
+            ext = Path(name).suffix.lower()
+            if name != Path(name).name or ext not in FILE_TYPES:
+                self._send(404, b"Not here.")
+                return 404
+            reply = hands("fetch_made_file", {"name": name}, timeout=120)
+            result = str(reply.get("result", ""))
+            if not result.startswith("FILE "):
+                code = 404 if reply.get("status") == "not_found" else 502
+                self._send(code, json.dumps({"detail": result[:300]}).encode(), "application/json")
+                return code
+            data = base64.b64decode(result[5:])
+            self.send_response(200)
+            self.send_header("Content-Type", FILE_TYPES[ext])
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(name))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
+            return 200
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            self._send(503, json.dumps({"detail": "The files are on the gaming PC, and it isn't answering "
+                                                  f"(it may be off). They're also in OneDrive. ({type(e).__name__})"}).encode(),
+                       "application/json")
+            return 503
 
     def _forward(self, target: tuple[str, int], method: str, path: str, body: bytes | None,
                  headers: dict, timeout: float, keep: tuple[str, str] | None = None) -> int:

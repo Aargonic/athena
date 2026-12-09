@@ -27,6 +27,12 @@ flowchart LR
 
 ## The Android app
 
+**Files Athena made** (app 1.2+): the **Files** button lists the Word, Excel and PowerPoint files she
+made (Documents\Athena on the PC), and a reply that names one gets a **⬇ download** button. Tapping
+one saves it to Downloads/Athena on the phone and opens it. The files stay on the PC: the gateway
+fetches them from her hands (a signed look action: only .docx/.xlsx/.pptx in that one folder, at most
+20 MB). If the PC is off, the app says so; the same files are in OneDrive.
+
 **Leaving the app while she's thinking** (app 1.1+): each message carries an id, and the gateway keeps
 her reply in memory for 30 minutes. If Android cuts the connection, the app fetches the reply when
 it's back ("Picking up my reply…"). Nothing is written to disk; a gateway restart forgets them.

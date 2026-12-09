@@ -41,7 +41,8 @@ import java.util.concurrent.Executors
  * and adds her server key itself, so this app never holds the key.
  *
  * The calls it makes are the four the gateway allows (/v1/info, chat, speak, listen) plus the
- * Brain chip's status (/brain/athena/brain), and /v1/reply/<id> to pick up a reply it missed.
+ * Brain chip's status (/brain/athena/brain), /v1/reply/<id> to pick up a reply it missed, and
+ * /v1/files to list and download the files she made (Word/Excel/PowerPoint, kept on the PC).
  *
  * Missed replies: if you leave the app while she's thinking, Android may cut the connection. Each
  * message carries an id (X-Athena-Reply-Id); the gateway keeps her reply under it for 30 minutes,
@@ -170,8 +171,10 @@ class MainActivity : Activity() {
             history.clear(); saveHistory(); transcript.removeAllViews(); stopSpeaking()
             note("New chat. What can I do for you?")
         }
+        val files = chipButton("Files") { showFiles() }
         actions.addView(voiceBtn)
         actions.addView(newChat, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+        actions.addView(files, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         header.addView(actions)
         root.addView(header)
         root.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
@@ -248,6 +251,10 @@ class MainActivity : Activity() {
             if (mine) leftMargin = dp(48) else rightMargin = dp(48)
         })
         if (meta.isNotEmpty()) box.addView(small(meta).apply { setPadding(dp(6), dp(3), dp(6), 0) })
+        if (!mine) madeFiles(content).forEach { name ->
+            box.addView(chipButton("⬇ $name") { download(name) }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
         transcript.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         scrollDown()
         return tv
@@ -554,6 +561,91 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ files she made
+
+    private val fileTypes = mapOf(
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation")
+
+    /** File names in a reply like "…\Documents\Athena\Plan.docx", for a download button. */
+    private fun madeFiles(reply: String): List<String> {
+        if (!reply.contains("Athena", ignoreCase = true)) return emptyList()  // only replies about her folder
+        val inPath = Regex("""Athena[\\/]([^\\/:*?"<>|`*\r\n]+?\.(?:docx|xlsx|pptx))""", RegexOption.IGNORE_CASE)
+        val quoted = Regex("""[*`"]([^*`"\\/:?<>|\r\n]+?\.(?:docx|xlsx|pptx))[*`"]""", RegexOption.IGNORE_CASE)
+        return (inPath.findAll(reply) + quoted.findAll(reply)).map { it.groupValues[1].trim() }.distinct().toList()
+    }
+
+    private fun showFiles() {
+        if (base.isEmpty()) { askForAddress(); return }
+        android.widget.Toast.makeText(this, "Getting the list from the PC…", android.widget.Toast.LENGTH_SHORT).show()
+        io.execute {
+            val msg: String
+            val names = mutableListOf<String>()
+            val labels = mutableListOf<String>()
+            try {
+                val (code, bytes) = http("GET", "/v1/files", null, null, 30_000)
+                if (code != 200) throw IOException(try { JSONObject(String(bytes)).optString("detail") } catch (_: Exception) { "error $code" })
+                val arr = JSONArray(String(bytes))
+                for (i in 0 until arr.length()) {
+                    val f = arr.getJSONObject(i)
+                    names.add(f.getString("name"))
+                    labels.add("${f.getString("name")}\n${f.optString("modified")} · ${f.optDouble("kb")} KB")
+                }
+                msg = if (names.isEmpty()) "Athena hasn't made any files yet. Ask her for a document, spreadsheet or slides." else ""
+            } catch (e: Exception) {
+                ui.post { AlertDialog.Builder(this).setTitle("Files").setMessage(e.message ?: "Couldn't get the list.").setPositiveButton("OK", null).show() }
+                return@execute
+            }
+            ui.post {
+                val d = AlertDialog.Builder(this).setTitle("Files Athena made")
+                if (names.isEmpty()) d.setMessage(msg) else d.setItems(labels.toTypedArray()) { _, i -> download(names[i]) }
+                d.setNegativeButton("Close", null).show()
+            }
+        }
+    }
+
+    /** Download one file from the PC (through the NUC) into Downloads/Athena, then open it. */
+    private fun download(name: String) {
+        if (base.isEmpty()) { askForAddress(); return }
+        android.widget.Toast.makeText(this, "Downloading $name…", android.widget.Toast.LENGTH_SHORT).show()
+        io.execute {
+            try {
+                val (code, bytes) = http("GET", "/v1/files/" + android.net.Uri.encode(name), null, null, 120_000)
+                if (code != 200) throw IOException(try { JSONObject(String(bytes)).optString("detail") } catch (_: Exception) { "error $code" })
+                val mime = fileTypes[name.substringAfterLast('.').lowercase()] ?: "application/octet-stream"
+                val uri = save(name, mime, bytes)
+                ui.post {
+                    try {
+                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mime)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        })
+                    } catch (_: Exception) {
+                        android.widget.Toast.makeText(this, "Saved to Downloads/Athena. No app here opens this kind of file.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                ui.post { AlertDialog.Builder(this).setTitle("Couldn't download").setMessage(e.message ?: "Something went wrong.").setPositiveButton("OK", null).show() }
+            }
+        }
+    }
+
+    private fun save(name: String, mime: String, bytes: ByteArray): android.net.Uri {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Athena")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Couldn't save to Downloads.")
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IOException("Couldn't save to Downloads.")
+            return uri
+        }
+        throw IOException("Downloading files needs Android 10 or newer. They're also in OneDrive.")
     }
 
     // ------------------------------------------------------------------ plumbing

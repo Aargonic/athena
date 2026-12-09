@@ -304,15 +304,19 @@ class Listener:
             return
         t1 = time.time()
         if kind == "wake_pc":
-            self.mouth.say("Waking the PC.")
-            result = wake_pc()
-            log("done", kind=kind, seconds=round(time.time() - t1, 1), ok="awake" in result or "already on" in result)
-            if "already on" in result:
-                self.mouth.say("The PC is already on.")
-            elif "awake" in result:
-                self.mouth.say("The PC is on.")
-            else:
-                self.mouth.say("I sent the wake signal, but the PC hasn't answered yet.")
+            # Waking takes a second; waiting for its brain to answer can take ~90 s, so that
+            # wait runs on its own and she keeps listening meanwhile.
+            def wake() -> None:
+                self.mouth.say("Waking the PC.")
+                result = wake_pc()
+                log("done", kind=kind, seconds=round(time.time() - t1, 1), ok="awake" in result or "already on" in result)
+                if "already on" in result:
+                    self.mouth.say("The PC is already on.")
+                elif "awake" in result:
+                    self.mouth.say("The PC is on.")
+                else:
+                    self.mouth.say("I sent the wake signal, but the PC hasn't answered yet.")
+            threading.Thread(target=wake, daemon=True).start()
             return
         reply = self.brain.ask(command)
         log("done", kind=kind, seconds=round(time.time() - t1, 1), ok=bool(reply), spoken=bool(self.mouth.out))

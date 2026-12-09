@@ -244,22 +244,73 @@ class Mouth:
     def can_speak(self) -> bool:
         return bool(self.out) or self.pc.connected()
 
+    @staticmethod
+    def sentences(text: str) -> list[str]:
+        """Speakable pieces: one sentence each, tiny ones joined to the next, long ones cut at commas."""
+        text = re.sub(r"[*_#`>|\[\]]", "", text)[:3000]
+        text = re.sub(r"\s+", " ", text).strip()
+        raw = re.split(r"(?<=[.!?;:])\s+(?=[A-Z0-9\"'(])", text)
+        out: list[str] = []
+        for r in raw:
+            while len(r) > 300:   # a very long sentence: cut at a comma near the middle
+                cut = r.rfind(", ", 0, 300)
+                cut = cut + 1 if cut > 60 else (r.rfind(" ", 0, 300) if r.rfind(" ", 0, 300) > 60 else 300)
+                out.append(r[:cut].strip())
+                r = r[cut:].strip()
+            if out and len(out[-1]) < 25:
+                out[-1] = out[-1] + " " + r
+            elif r:
+                out.append(r)
+        return [o for o in out if o.strip(" .,!?")]
+
+    @staticmethod
+    def synth(text: str) -> bytes | None:
+        try:
+            code, wav = server("POST", "/v1/speech/synthesize", {"text": text}, timeout=120)
+            return wav if code == 200 else None
+        except (OSError, http.client.HTTPException):
+            return None
+
+    def warm(self) -> None:
+        """Load the speech model now, so the first reply isn't slow (its first use takes ~20 s)."""
+        threading.Thread(target=self.synth, args=("Ready.",), daemon=True).start()
+
     def say(self, text: str) -> None:
+        """Speak sentence by sentence: the first plays while the next ones are being made."""
         if not text.strip() or not self.can_speak():
             return
+        parts = self.sentences(text)
+        if not parts:
+            return
+        made: queue.Queue = queue.Queue()
+
+        def make() -> None:
+            for part in parts:
+                made.put(self.synth(part))
+            made.put(None)
+
+        t0 = time.time()
+        first = None
+        played = 0
+        threading.Thread(target=make, daemon=True).start()
+        self.talking.set()
         try:
-            code, wav = server("POST", "/v1/speech/synthesize", {"text": re.sub(r"[*_#`>|\[\]]", "", text)[:3000]}, timeout=120)
-            if code != 200:
-                return
-            self.talking.set()
-            if self.out:
-                subprocess.run(["aplay", "-q", "-D", self.out, "-"], input=wav, timeout=300, check=False)
-            else:
-                played = self.pc.play(wav, wav_seconds(wav))
-                log("spoke", where="pc", ok=played)
-        except (OSError, subprocess.SubprocessError, http.client.HTTPException):
+            while True:
+                wav = made.get(timeout=180)
+                if wav is None:
+                    break
+                if first is None:
+                    first = time.time() - t0
+                if self.out:
+                    subprocess.run(["aplay", "-q", "-D", self.out, "-"], input=wav, timeout=300, check=False)
+                elif not self.pc.play(wav, wav_seconds(wav)):
+                    break   # the PC went away
+                played += 1
+        except (OSError, subprocess.SubprocessError, queue.Empty):
             pass
         finally:
+            log("spoke", where="nuc" if self.out else "pc", pieces=len(parts), played=played,
+                first_audio_s=round(first, 1) if first is not None else None, total_s=round(time.time() - t0, 1))
             time.sleep(0.5)   # let the room go quiet before listening again
             self.talking.clear()
 
@@ -593,6 +644,7 @@ def run() -> None:
     lis = Listener(cfg)
     serve_ear(lis)
     set_mic_gain(cfg)
+    lis.mouth.warm()
     log("start", model=cfg["model"], speaker=bool(cfg.get("out")))
     while True:
         if OFF_FILE.exists():

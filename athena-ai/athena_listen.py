@@ -232,6 +232,31 @@ def wav_seconds(wav: bytes) -> float:
         return 30.0
 
 
+class Feed:
+    """What happened in the room, for the HUD (GET /events): kept in memory only, the last 30."""
+
+    def __init__(self):
+        self.lock = threading.Condition()
+        self.items: list[dict] = []
+        self.seq = 0
+
+    def publish(self, kind: str, **fields) -> None:
+        with self.lock:
+            self.seq += 1
+            self.items = (self.items + [{"id": self.seq, "time": time.time(), "kind": kind, **fields}])[-30:]
+            self.lock.notify_all()
+
+    def after(self, last: int, wait: float = 25) -> dict:
+        with self.lock:
+            if last < 0:
+                return {"last": self.seq, "events": []}
+            self.lock.wait_for(lambda: self.seq > last, timeout=wait)
+            return {"last": self.seq, "events": [e for e in self.items if e["id"] > last]}
+
+
+FEED = Feed()
+
+
 class Mouth:
     """Speaks through the NUC's own speaker if one is set ("out"), else through the PC's speakers
     while the PC is on, else stays silent. The mic is muted while she talks."""
@@ -523,10 +548,12 @@ class Listener:
                 print(f"  NOT SURE IT'S YOU ({likeness:.2f}), asking again: {command!r}")
                 return
             self.armed_until = time.time() + ARMED_FOR   # the repeat needn't start with "Athena"
+            FEED.publish("again", likeness=round(likeness, 2))
             self.mouth.say("Sorry, I didn't quite catch that. Say it again?")
             return
         if verdict == "no":
             log("unknown_voice", likeness=round(likeness, 2))
+            FEED.publish("not_you", likeness=round(likeness, 2))   # never a stranger's words
             if self.dry:
                 print(f"  NOT YOUR VOICE ({likeness:.2f}), ignored: {command!r}")
             return
@@ -537,6 +564,7 @@ class Listener:
             print(f"  COMMAND ({kind}) heard in {heard:.2f} s, voice {likeness:.2f}: {command!r}")
             return
         t1 = time.time()
+        FEED.publish("heard", text=command, likeness=round(likeness, 2) if self.voice else None, what=kind)
         if kind == "wake_pc":
             # Waking takes a second; waiting for its brain to answer can take ~90 s, so that
             # wait runs on its own and she keeps listening meanwhile.
@@ -544,16 +572,15 @@ class Listener:
                 self.mouth.say("Waking the PC.")
                 result = wake_pc()
                 log("done", kind=kind, seconds=round(time.time() - t1, 1), ok="awake" in result or "already on" in result)
-                if "already on" in result:
-                    self.mouth.say("The PC is already on.")
-                elif "awake" in result:
-                    self.mouth.say("The PC is on.")
-                else:
-                    self.mouth.say("I sent the wake signal, but the PC hasn't answered yet.")
+                said_back = ("The PC is already on." if "already on" in result else "The PC is on." if "awake" in result
+                             else "I sent the wake signal, but the PC hasn't answered yet.")
+                FEED.publish("reply", text=said_back)
+                self.mouth.say(said_back)
             threading.Thread(target=wake, daemon=True).start()
             return
         reply = self.brain.ask(command)
         log("done", kind=kind, seconds=round(time.time() - t1, 1), ok=bool(reply), spoken=self.mouth.can_speak())
+        FEED.publish("reply", text=reply or "(no answer)", seconds=round(time.time() - t1, 1))
         self.mouth.say(reply)
 
 
@@ -584,6 +611,11 @@ class Ear(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self._send(200, {"ok": True})
+        m = re.fullmatch(r"/events\?after=(-?\d{1,9})", self.path)
+        if m:
+            if self._authed():
+                self._send(200, FEED.after(int(m.group(1))))
+            return
         if self.path != "/speech":
             return self._send(404, {"error": "not found"})
         if not self._authed():
@@ -623,7 +655,7 @@ class Ear(http.server.BaseHTTPRequestHandler):
         if re.fullmatch(r"http://127\.0\.0\.1:\d+", origin):   # the HUD on the PC (through the tunnel)
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

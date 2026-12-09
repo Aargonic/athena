@@ -489,6 +489,51 @@ $("voiceBtn").onclick = () => {
 };
 $("clearBtn").onclick = () => { history = []; closePanels(); caption("New conversation. What's next?"); };
 $("msg").focus();
+
+/* ---------------- the room: what the NUC's mic heard and her answers ---------------- */
+// The NUC listener's live feed (GET /events, kept in its memory only). Her answer is already
+// spoken by the PC's speaker player, so the HUD only shows it, and keeps it in the conversation
+// so a typed follow-up has the context.
+let roomHeard = "", roomLike = "";
+async function roomFeed() {
+  if (!EAR) return;
+  await keyReady;
+  let last = -1, fails = 0;
+  for (;;) {
+    try {
+      const r = await fetch(EAR + "/events?after=" + last, { headers: authed() });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      fails = 0;
+      for (const e of j.events || []) roomEvent(e);
+      last = j.last;
+    } catch (e) {
+      fails++;   // the NUC or the tunnel is down: try again, slower
+      await new Promise((ok) => setTimeout(ok, Math.min(30000, 2000 * fails)));
+    }
+  }
+}
+function roomEvent(e) {
+  const like = typeof e.likeness === "number" ? ` · your voice ${e.likeness.toFixed(2)}` : "";
+  if (e.kind === "heard") {
+    roomHeard = e.text || ""; roomLike = like;
+    setState("thinking");
+    caption(`In the room you said: “${roomHeard}”`);
+    history.push({ role: "user", content: roomHeard });
+  } else if (e.kind === "reply") {
+    setState("idle");
+    caption(e.text);
+    history.push({ role: "assistant", content: e.text });
+    showPanel("ROOM", (roomHeard ? `**You:** ${roomHeard}\n\n` : "") + e.text,
+      "Heard by the NUC's mic" + roomLike + (e.seconds ? ` · ${e.seconds} s` : ""));
+    roomHeard = "";
+  } else if (e.kind === "again") {
+    caption("I wasn't sure that was you in the room, so I asked you to say it again.");
+  } else if (e.kind === "not_you") {
+    caption("I ignored a voice in the room that wasn't yours.");
+  }
+}
+roomFeed();
 </script>
 </body>
 </html>

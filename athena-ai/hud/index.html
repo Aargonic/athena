@@ -223,6 +223,8 @@ async function keyFromApp(waitMs) {
   } catch (e) {}
   return false;
 }
+// The Athena app also hands the key over itself after the page loads (see athena_app.pyw).
+window.athenaSetKey = (k) => { if (PHONE || typeof k !== "string" || !k) return false; KEY = k; return true; };
 function authed(extra = {}) { return KEY ? { ...extra, Authorization: "Bearer " + KEY } : extra; }
 // The NUC's brain router (tunnelled), which knows whether the PC's brain or the NUC's answers.
 const BRAIN = PHONE ? location.origin + "/brain"

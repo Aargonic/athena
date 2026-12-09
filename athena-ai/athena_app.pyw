@@ -12,6 +12,7 @@ Run with --pc to use this PC's Athena even when the NUC is on.
 
 import ctypes
 import functools
+import json
 import http.server
 import os
 import socket
@@ -226,6 +227,24 @@ def _boot(window) -> None:
     if where:
         url += f"?api={api}&where={where}&brain=http://127.0.0.1:8002&ear=http://127.0.0.1:8003"
     log(f"opening {url}")
+
+    # Hand the HUD its server key from here, after each page load (reloads too), rather than
+    # only waiting for the page to ask through window.pywebview.api: after load_url that
+    # bridge sometimes never answers, which left the HUD "Server offline". In memory only.
+    def give_key() -> None:
+        key = server_key()
+        if not key:
+            return
+        for _ in range(10):
+            try:
+                if window.evaluate_js(f"window.athenaSetKey ? window.athenaSetKey({json.dumps(key)}) : false"):
+                    return
+            except Exception:
+                pass
+            time.sleep(1)
+        log("couldn't hand the HUD its key")
+
+    window.events.loaded += lambda *_: threading.Thread(target=give_key, daemon=True).start()
     window.load_url(url)
 
 
@@ -242,14 +261,14 @@ class Api:
     so other programs on the PC can't fetch it over 127.0.0.1."""
 
     def __init__(self) -> None:
-        self.window = None
+        self._window = None  # private: pywebview would otherwise expose the native window to the page
 
     def server_key(self) -> str:
         return server_key()
 
     def toggle_fullscreen(self) -> None:
-        if self.window:
-            self.window.toggle_fullscreen()
+        if self._window:
+            self._window.toggle_fullscreen()
 
 
 def main() -> None:
@@ -262,7 +281,7 @@ def main() -> None:
     api = Api()
     window = webview.create_window("Athena", html=LOADING, width=1280, height=820,
                                    min_size=(720, 520), background_color="#0d0718", js_api=api)
-    api.window = window
+    api._window = window
     window.events.closed += lambda: ([p.terminate() for p in children if p.poll() is None],
                                      LINK and LINK.stop())
     # A saved profile (not private mode) so the microphone permission and settings stick.

@@ -209,10 +209,20 @@ const keyReady = (async () => {
   if (PHONE) return;  // the gateway adds it
   const m = location.hash.match(/key=([^&]+)/);
   if (m) { KEY = decodeURIComponent(m[1]); window.history.replaceState(null, "", location.pathname + location.search); return; }
-  for (let i = 0; i < 50 && !(window.pywebview && window.pywebview.api && window.pywebview.api.server_key); i++)
-    await new Promise((r) => setTimeout(r, 100));
-  try { if (window.pywebview && window.pywebview.api && window.pywebview.api.server_key) KEY = await window.pywebview.api.server_key(); } catch (e) {}
+  await keyFromApp(10000);
 })();
+// The Athena app's bridge can be slow to appear (or to answer) right after the window opens,
+// so wait for it, never hang on it, and ask again later if the server says the key is missing.
+async function keyFromApp(waitMs) {
+  const bridge = () => window.pywebview && window.pywebview.api && window.pywebview.api.server_key;
+  for (let t = 0; t < waitMs && !bridge(); t += 100) await new Promise((r) => setTimeout(r, 100));
+  if (!bridge()) return false;
+  try {
+    const k = await Promise.race([window.pywebview.api.server_key(), new Promise((r) => setTimeout(() => r(""), 5000))]);
+    if (k) { KEY = k; return true; }
+  } catch (e) {}
+  return false;
+}
 function authed(extra = {}) { return KEY ? { ...extra, Authorization: "Bearer " + KEY } : extra; }
 // The NUC's brain router (tunnelled), which knows whether the PC's brain or the NUC's answers.
 const BRAIN = PHONE ? location.origin + "/brain"
@@ -262,7 +272,11 @@ async function checkServer() {
   try {
     await keyReady;
     const r = await fetch(API + "/v1/info", { headers: authed(), signal: AbortSignal.timeout(4000) });
-    if (r.status === 401) throw new Error("server key missing or wrong");
+    if (r.status === 401) {
+      // No key yet (the app's bridge was late): ask the app again; the next check uses it.
+      if (!PHONE && !location.hash.includes("key=")) await keyFromApp(2000);
+      throw new Error("server key missing or wrong");
+    }
     const j = await r.json();
     brainModel = j.model || brainModel;
     $("srvDot").className = "dot on"; $("srvText").textContent = WHERE ? "Online · " + WHERE : "Online";

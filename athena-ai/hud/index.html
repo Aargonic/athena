@@ -198,6 +198,8 @@ const PARAMS = new URLSearchParams(location.search);
 const PHONE = PARAMS.get("via") === "phone" && location.protocol === "https:" && location.hostname.endsWith(".ts.net");
 const API = PHONE ? location.origin
   : /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("api") || "") ? PARAMS.get("api") : "http://127.0.0.1:8000";
+// The NUC listener's "listen once" (tunnelled): the mic button uses the NUC's mic when this computer has none.
+const EAR = !PHONE && /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("ear") || "") ? PARAMS.get("ear") : "";
 const WHERE = PHONE || PARAMS.get("where") === "nuc" ? "NUC" : "";
 // Athena's server key. From the Athena app's in-memory bridge, or (athena hud in a browser)
 // from the URL fragment, which browsers never send to a server; it's wiped at once. It is
@@ -421,8 +423,30 @@ async function speak(text) {
 
 /* ---------------- listening (your mic -> her server's speech-to-text) ---------------- */
 let rec, chunks = [];
+let earBusy = false;
+async function hasMic() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === "audioinput"); }
+  catch (e) { return true; }
+}
+async function listenAtNuc() {
+  if (earBusy) return;
+  earBusy = true; $("micBtn").classList.add("rec");
+  setState("listening"); caption("Listening through the NUC's mic… say it now.");
+  try {
+    await keyReady;
+    const r = await fetch(EAR + "/listen",{ method: "POST", headers: authed() });
+    const j = await r.json();
+    if (j.text) { ask(j.text); return; }
+    setState("idle");
+    caption({ nothing: "I didn't hear anything.", not_you: "That didn't sound like you, so I'm ignoring it.",
+              busy: "I'm already listening.", mic_off: "The NUC's microphone is switched off." }[j.error]
+            || "I couldn't listen through the NUC's mic.");
+  } catch (e) { setState("idle"); caption("I can't reach the NUC's microphone."); }
+  finally { earBusy = false; $("micBtn").classList.remove("rec"); }
+}
 async function toggleMic() {
   if (rec && rec.state === "recording") { rec.stop(); return; }
+  if (EAR && !(await hasMic())) return listenAtNuc();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     rec = new MediaRecorder(stream); chunks = [];

@@ -94,13 +94,14 @@ def connect_nuc(status) -> str | None:
     if r.returncode != 0:
         log(f"NUC: athena serve exit {r.returncode}: {r.stderr.decode(errors='replace')[-300:]}")
         return None
-    # 8001 -> her server (needs the key); 8002 -> the router's status-only port (Brain chip).
+    # 8001 -> her server (needs the key); 8002 -> the router's status-only port (Brain chip);
+    # 8003 -> the NUC listener's "listen once" (the HUD's mic button uses the NUC's mic).
     # The link reconnects by itself after a cable glitch or a NUC restart, and starts her
     # server again if it crashed (athena_link.py; measured in tests/faults).
     global LINK
     status("Connecting over the cable…")
     from athena_link import Link
-    LINK = Link(f"{NUC_USER}@{NUC}", [(8001, 8000), (8002, 11436), (3001, 3001)], log=log)
+    LINK = Link(f"{NUC_USER}@{NUC}", [(8001, 8000), (8002, 11436), (3001, 3001), (8003, 8092)], log=log)
     LINK.start()
     if not wait_for(8001, 15):
         return None
@@ -223,7 +224,7 @@ def _boot(window) -> None:
     threading.Thread(target=prewarm_pc_brain, daemon=True).start()
     url = "http://127.0.0.1:5174/"
     if where:
-        url += f"?api={api}&where={where}&brain=http://127.0.0.1:8002"
+        url += f"?api={api}&where={where}&brain=http://127.0.0.1:8002&ear=http://127.0.0.1:8003"
     log(f"opening {url}")
     window.load_url(url)
 

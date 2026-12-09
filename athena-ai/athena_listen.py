@@ -26,7 +26,9 @@ Settings, all optional, in ~/.openjarvis/listen.json:
 from __future__ import annotations
 
 import datetime
+import hmac
 import http.client
+import http.server
 import io
 import json
 import os
@@ -48,6 +50,7 @@ OFF_FILE = OJ / "LISTEN_OFF"
 SETTINGS = OJ / "listen.json"
 KEY_FILE = HOME / ".config" / "athena" / "server.key"
 SERVER = ("127.0.0.1", 8000)
+EAR_PORT = 8092              # "listen once" for the HUD's mic button (127.0.0.1 only, needs the server key)
 
 RATE = 16000
 CHUNK = 512                  # 32 ms: what Silero expects at 16 kHz
@@ -258,6 +261,11 @@ class Listener:
         self.brain = Brain()
         self.armed_until = 0.0
         self.armed_seg: np.ndarray | None = None
+        self.ptt_lock = threading.Lock()      # one HUD request at a time
+        self.ptt_until = 0.0                  # while > now, the next speech goes to the HUD
+        self.ptt_reset = False
+        self.ptt_done = threading.Event()
+        self.ptt_result: dict = {}
         self.voice = self._voice() if cfg.get("only_me", True) else None
         self.work: queue.Queue = queue.Queue(maxsize=4)
         threading.Thread(target=self._worker, daemon=True).start()
@@ -266,6 +274,9 @@ class Listener:
         if self.mouth.talking.is_set():
             self.seg.reset()   # don't hear herself
             return
+        if self.ptt_reset:
+            self.ptt_reset = False
+            self.seg.reset()   # start the HUD's request clean, without speech from before the click
         seg = self.seg.feed(chunk_i16.astype("float32") / 32768.0)
         if seg is not None:
             try:
@@ -302,10 +313,38 @@ class Listener:
         s = similarity(vid.embed(audio), vp["vector"])
         return s >= vp["threshold"], s
 
+    def listen_once(self, wait: float = 15.0) -> dict:
+        """The HUD's mic button: the next thing said (no "Athena" needed), if it's your voice."""
+        if not self.ptt_lock.acquire(blocking=False):
+            return {"error": "busy"}
+        try:
+            self.ptt_done.clear()
+            self.ptt_result = {}
+            self.ptt_reset = True
+            self.ptt_until = time.time() + wait
+            if not self.ptt_done.wait(wait):
+                busy = self.seg.speech is not None or not self.work.empty()
+                if not busy or not self.ptt_done.wait(15):   # still talking or being written down
+                    return {"error": "nothing"}
+            return self.ptt_result
+        finally:
+            self.ptt_until = 0.0
+            self.ptt_lock.release()
+
     def handle(self, seg: np.ndarray) -> None:
         t0 = time.time()
         text = self.ears.write_down(seg)
         heard = time.time() - t0
+        if time.time() < self.ptt_until and not self.ptt_done.is_set():
+            m = WAKE.match(text)
+            said = (m.group(1) if m else text).strip(" ,")
+            if not said.strip(" .,!?"):
+                return   # just "Athena" or a noise: keep waiting
+            you, likeness = self.is_you(seg)
+            log("hud_listen", you=you, likeness=round(likeness, 2) if self.voice else None, write_down_s=round(heard, 2))
+            self.ptt_result = {"text": said, "you": True} if you else {"error": "not_you"}
+            self.ptt_done.set()
+            return
         what, command = parse(text, time.time() < self.armed_until)
         if what == "ignore":
             if self.dry:
@@ -363,9 +402,51 @@ def set_mic_gain(cfg: dict) -> None:
                    check=False, timeout=10)
 
 
+class Ear(http.server.BaseHTTPRequestHandler):
+    """POST /listen (Bearer = Athena's server key) -> {"text": ...} or {"error": busy|nothing|not_you|mic_off}."""
+    listener: "Listener" = None
+
+    def do_POST(self):
+        if self.path != "/listen":
+            return self._send(404, {"error": "not found"})
+        key = server_key()
+        given = self.headers.get("Authorization", "")
+        if not key or not hmac.compare_digest(given.encode(), ("Bearer " + key).encode()):
+            return self._send(401, {"error": "key"})
+        if OFF_FILE.exists():
+            return self._send(503, {"error": "mic_off"})
+        self._send(200, self.listener.listen_once())
+
+    def do_OPTIONS(self):
+        self._send(204, None)
+
+    def _send(self, code: int, body: dict | None) -> None:
+        data = json.dumps(body).encode() if body is not None else b""
+        self.send_response(code)
+        origin = self.headers.get("Origin", "")
+        if re.fullmatch(r"http://127\.0\.0\.1:\d+", origin):   # the HUD on the PC (through the tunnel)
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):   # nothing about requests in the journal
+        pass
+
+
+def serve_ear(lis: "Listener") -> None:
+    Ear.listener = lis
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", EAR_PORT), Ear)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
 def run() -> None:
     cfg = settings()
     lis = Listener(cfg)
+    serve_ear(lis)
     set_mic_gain(cfg)
     log("start", model=cfg["model"], speaker=bool(cfg.get("out")))
     while True:

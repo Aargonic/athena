@@ -105,6 +105,11 @@ switch ($Command.ToLower()) {
                     Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                         "-o", "ServerAliveInterval=30", "-L", "8002:127.0.0.1:11436", "$nucUser@192.168.50.2" -WindowStyle Hidden
                 }
+                # 8003 -> the NUC listener's "listen once", so the HUD's mic button uses the NUC's mic.
+                if (-not (Get-NetTCPConnection -LocalPort 8003 -State Listen -ErrorAction SilentlyContinue)) {
+                    Start-Process ssh -ArgumentList "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                        "-o", "ServerAliveInterval=30", "-L", "8003:127.0.0.1:8092", "$nucUser@192.168.50.2" -WindowStyle Hidden
+                }
                 $apiPort = 8001; $where = "nuc"
             } else { Write-Warning "The NUC's server didn't start; using this PC's Athena instead." }
         }
@@ -128,7 +133,7 @@ switch ($Command.ToLower()) {
         }
         # 3. Open it as its own app window (Edge or Chrome), no browser toolbars. F11 = full screen.
         $url = "http://127.0.0.1:5174"
-        if ($where) { $url += "/?api=http://127.0.0.1:$apiPort&where=$where&brain=http://127.0.0.1:8002" }
+        if ($where) { $url += "/?api=http://127.0.0.1:$apiPort&where=$where&brain=http://127.0.0.1:8002&ear=http://127.0.0.1:8003" }
         # The server key travels in the #fragment: browsers never send it to any server,
         # and the HUD wipes it from the address at once.
         $keyFile = Join-Path $home_ "server.key"

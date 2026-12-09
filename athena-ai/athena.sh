@@ -3,6 +3,7 @@
 #   athena            start chatting
 #   athena brief      morning brief: weather, headlines, reminders (text)
 #   athena library    update the searchable library of your files (library-folders.txt)
+#   athena tutor      learn a task from a YouTube tutorial: tutor learn <link> | list | approve <file> | reject <file>
 #   athena power      is power mode (the gaming PC's brain) in use right now?
 #   athena local      local-only mode ON: nothing goes to Claude/Gemini/Groq/OpenRouter
 #   athena cloud      local-only mode OFF
@@ -48,6 +49,7 @@ case "$cmd" in
     check)   uv run --script "$OJ/ai_team.py" --check ;;
     power)   "$PY" "$OJ/athena_router.py" --status ;;
     library) "$PY" "$OJ/athena_library.py" ;;
+    tutor)   shift; HF_HUB_OFFLINE=1 "$PY" -W ignore "$OJ/athena_tutor.py" "$@" ;;
     brief)   "$PY" "$OJ/athena_brief.py" text ;;
     services)
         for s in ollama athena-router athena-preload; do
@@ -104,5 +106,5 @@ case "$cmd" in
         echo
         exec "$JARVIS" chat --num-ctx "$CTX" ;;
     *)
-        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

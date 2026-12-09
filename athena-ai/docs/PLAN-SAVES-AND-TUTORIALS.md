@@ -40,6 +40,8 @@ and minute it came from. The repo is the problem (3 days old, one author, `curl 
 installs itself into every Claude Code session). There are two ways to make it safer.
 
 ### Option A (recommended): Athena's own version, ideas only, none of its code
+**Built 9 Dec (ad51a47): `athena tutor learn <link>` on the NUC.** yt-dlp 2026.12.6 pinned by hash in `~/.local/share/athena-tutor`. Test: a 2:38 cooking video gave 5 checked steps in 78 s (1 uncited step dropped, its "visit our website" flagged, not followed); the checker dropped 5/5 planted hostile or made-up steps and kept 3/3 genuine ones (incl. "install the shelf bracket"). Not yet a tool Athena can call herself; drafts wait in `~/AthenaFiles/Tutorials/_review`.
+
 Everything it needs is already on the NUC or widely used:
 | Step | Tool | Why it's safer |
 |---|---|---|

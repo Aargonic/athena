@@ -442,7 +442,14 @@ async function toggleMic() {
     };
     rec.start(); $("micBtn").classList.add("rec");
     setState("listening"); caption("Listening… click again when you're done.");
-  } catch (e) { caption("I can't use the microphone. Allow it in the browser and try again."); }
+  } catch (e) {
+    const name = e && e.name;
+    if (name === "NotFoundError" || name === "OverconstrainedError")
+      caption("There's no microphone on this computer. Say \"Athena, …\" near the NUC's mic, or type here.");
+    else if (name === "NotReadableError")
+      caption("The microphone is busy in another app. Close it there and try again.");
+    else caption("I can't use the microphone. Allow it in the browser and try again.");
+  }
 }
 
 /* ---------------- controls ---------------- */

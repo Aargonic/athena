@@ -63,9 +63,44 @@ temperature 0) with the same answer prompt, so only the memory differs:
   2 Dec stays unexplained; the night log names the program for any connection.)
 - **Athena's brain restored** afterwards with her settings (`-c 16384 -b 128 -t 10`).
 
-### Night 2 (5 Dec, 01:00–06:00)
-The Markdown file finishes its last 5 chats and answers; the whole-history control answers.
-_Filled in after the run._
+### Night 2 (10 Dec, from 01:00): all three answered
+Night 2 was moved from 5 Dec (lost to the NUC's power-offs). The Markdown file picked up at chat 26,
+so the whole run took 26 minutes (01:00–01:26).
+
+| memory | score | single | update | time | count | pref | unknown | answer s median | max |
+|---|---|---|---|---|---|---|---|---|---|
+| Hindsight | 38/40 | 16/16 | 8/8 | 5/6 | 3/4 | 4/4 | 2/2 | 100 | 105 |
+| Markdown file | 37/40 | 16/16 | 7/8 | 4/6 | 4/4 | 4/4 | 2/2 | **5.6** | 50 |
+| Whole history | 37/40 | 16/16 | 6/8 | 6/6 | 3/4 | 4/4 | 2/2 | 6.3 | 50 |
+
+(The 50 s maximums are the first question, while the brain loaded.)
+
+**Three of the misses are the scorer being too strict, not wrong answers.** The rule "an out-of-date
+word means a stale answer" failed answers that gave the new fact *and* said what it replaced:
+- Markdown file and whole history, "Where do I live?": "Hillcrest… your previous residence was in
+  Pietermaritzburg";
+- whole history, "When is my wedding?": "18 April 2027… changed from" the old date.
+
+**Counted by hand, the three are level:**
+
+| memory | as scored | real | real misses |
+|---|---|---|---|
+| Hindsight | 38 | **38** | the dog's yeast infection, twice (night 1) |
+| Markdown file | 37 | **38** | manager role start (said 3 Nov, it's 1 Dec); 17 Oct ("I don't know", it was a visit to her mom) |
+| Whole history | 37 | **39** | vet visits (said three, it's two) |
+
+- **The difference is speed.** Answers: Markdown file 5.6 s, whole history 6.3 s, Hindsight 100 s.
+  Saving a chat: Markdown file ~2 min, Hindsight ~6.4 min plus background tidy-up.
+- **Whole history** only works because 30 chats is small; it grows with every chat, so it can't be
+  her long-term memory.
+- **Outside connections by hslab: none.** Athena's brain was reloaded afterwards.
+
+### Verdict
+**The Markdown memory file.** It recalls as well as Hindsight (38 vs 38), answers about 18 times
+faster on the NUC, needs no extra service, database or 1.7 GB install, and is one readable file you can
+open and correct. Hindsight's accuracy doesn't pay for its 100 s answers on this CPU. Its one weak
+spot was a wrong date (the job start); keeping each fact's date beside it, as the file already
+does, is the thing to check in real use.
 
 ## Removing it
 `sudo bash ~/nuc-hslab-user.sh --remove` deletes the user, everything it installed (Hindsight,

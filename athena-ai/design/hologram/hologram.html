@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Athena hologram (real statue)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #note { position: absolute; left: 0; right: 0; top: 14px; text-align: center; font: 12px Inter, "Segoe UI", sans-serif; color: rgba(201,179,255,.75); letter-spacing: .08em; }
+</style>
+<script type="importmap">{ "imports": { "three": "./three/three.module.js" } }</script>
+</head>
+<body>
+<div id="note"></div>
+<script type="module">
+/* Athena as a hologram: a real 3D scan of an ancient Athena bust,
+   drawn as violet light (rim glow + rising scan bands + sparkles),
+   standing on a glowing projector base.
+   Model: scan/athena.stl  ("Bust of Athena at The Altes Museum, Berlin",
+   Scan the World, CC BY-NC-SA). Query options: ?state=idle|listening|thinking|speaking|offline
+   &rx=-90 (degrees, to stand a Z-up scan upright) &still=1 (no motion, for screenshots) */
+import * as THREE from "three";
+import { STLLoader } from "./three/STLLoader.js";
+
+const q = new URLSearchParams(location.search);
+let STATE = q.get("state") || "idle";
+let TURN = 0.6;
+const STILL = q.get("still") === "1";
+const RX = parseFloat(q.get("rx") ?? "-90") * Math.PI / 180;
+const RY = parseFloat(q.get("ry") ?? "0") * Math.PI / 180;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+camera.position.set(0, 0.25, 5.4);
+camera.lookAt(0, -0.05, 0);
+
+let speed = { idle: 1, listening: 1.6, thinking: 2.6, speaking: 1.3, offline: 0 }[STATE] ?? 1;
+const tint = STATE === "offline" ? new THREE.Color(0x8a8595) : new THREE.Color(0xb56cff);
+const rimTint = STATE === "offline" ? new THREE.Color(0xc9c4d2) : new THREE.Color(0xf0d4ff);
+
+// ---- hologram material: rim light, scan bands, flicker ----
+const holo = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
+  uniforms: { uTime: { value: 0 }, uColor: { value: tint }, uRim: { value: rimTint }, uSpeed: { value: speed }, uPulse: { value: 0 },
+              uBody: { value: 1 }, uRimAmt: { value: 1 }, uScan: { value: 1 }, uBandAmt: { value: 1 }, uBright: { value: 1 } },
+  vertexShader: `
+    varying vec3 vN; varying vec3 vView; varying float vY;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vY = wp.y;
+      vec4 mv = viewMatrix * wp;
+      vView = normalize(-mv.xyz);
+      vN = normalize(normalMatrix * normal);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float uTime; uniform vec3 uColor; uniform vec3 uRim; uniform float uSpeed; uniform float uPulse;
+    uniform float uBody; uniform float uRimAmt; uniform float uScan; uniform float uBandAmt; uniform float uBright;
+    varying vec3 vN; varying vec3 vView; varying float vY;
+    void main() {
+      float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vView))), 2.2);
+      float fine = step(0.5, fract(vY * 90.0));                    // fine scanlines
+      float band = smoothstep(0.0, 0.08, fract(vY * 1.4 - uTime * 0.25 * uSpeed)) *
+                   (1.0 - smoothstep(0.08, 0.2, fract(vY * 1.4 - uTime * 0.25 * uSpeed)));
+      float flick = 0.93 + 0.07 * sin(uTime * 37.0) * sin(uTime * 13.0);
+      vec3 n = normalize(vN);
+      float lit = pow(max(dot(n, normalize(vec3(0.35, 0.55, 0.75))), 0.0), 1.4);   // soft key light so features read
+      band *= uBandAmt; fres *= uRimAmt;
+      float body = (0.07 + 0.05 * fine * uScan + lit * 0.42) * uBody;
+      vec3 col = (uColor * (body + band * 0.55 + uPulse * 0.25) + uRim * (fres * 1.1 + lit * lit * 0.35)) * uBright;
+      float a = clamp((body + fres * 0.9 + band * 0.4) * uBright, 0.0, 1.0) * flick;
+      gl_FragColor = vec4(col * a, a);
+    }`
+});
+
+// ---- projector base: glowing ring, disc and a cone of light ----
+const base = new THREE.Group();
+const ringMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false });
+const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.012, 12, 96), ringMat); ring.rotation.x = Math.PI / 2; base.add(ring);
+const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.006, 8, 96), ringMat.clone()); ring2.rotation.x = Math.PI / 2; ring2.material.opacity = .5; base.add(ring2);
+const gold = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.004, 8, 120), new THREE.MeshBasicMaterial({ color: 0xd8b46a, transparent: true, opacity: STATE === "offline" ? .25 : .7 }));
+gold.rotation.x = Math.PI / 2; base.add(gold);
+const discMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uColor: { value: tint } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform vec3 uColor; varying vec2 vUv; void main(){ float d = distance(vUv, vec2(.5)); float a = smoothstep(.5, 0.0, d) * .55; gl_FragColor = vec4(uColor * a, a); }` });
+const disc = new THREE.Mesh(new THREE.CircleGeometry(0.7, 64), discMat); disc.rotation.x = -Math.PI / 2; base.add(disc);
+const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  uniforms: { uColor: { value: tint }, uTime: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform vec3 uColor; uniform float uTime; varying vec2 vUv;
+    void main(){ float a = (1.0 - vUv.y) * .16 * (0.8 + 0.2 * sin(vUv.x * 60.0 + uTime)); gl_FragColor = vec4(uColor * a, a); }` });
+const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.5, 1.7, 64, 1, true), coneMat); cone.position.y = 0.85; base.add(cone);
+scene.add(base);
+
+// ---- sparkles drifting up ----
+const N = 260, sp = new Float32Array(N * 3);
+for (let i = 0; i < N; i++) { const r = Math.random() * 0.6, t = Math.random() * 6.283; sp[i*3] = Math.cos(t) * r; sp[i*3+1] = Math.random() * 1.9; sp[i*3+2] = Math.sin(t) * r; }
+const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+const sparks = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xe9d6ff, size: 0.012, transparent: true, opacity: STATE === "offline" ? 0 : .8, blending: THREE.AdditiveBlending, depthWrite: false }));
+scene.add(sparks);
+
+const bust = new THREE.Group(); scene.add(bust);
+base.position.y = -1.0; sparks.position.y = -1.0;
+
+function place(geo) {
+  geo.rotateX(RX); geo.rotateY(RY);
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox, size = new THREE.Vector3(); bb.getSize(size);
+  const s = 1.75 / size.y;                         // bust stands 1.75 units tall
+  geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+  geo.scale(s, s, s);
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, holo);
+  mesh.position.y = -0.95;
+  bust.add(mesh);
+  if (STILL) frame();                              // a still picture must be redrawn once the model is in
+  document.title = "loaded";
+}
+if (q.get("bg")) document.body.style.background = "#0a0614";
+
+const note = document.getElementById("note");
+new STLLoader().load("scan/" + (q.get("model") || "athena") + ".stl", (geo) => { place(geo); }, undefined, () => {
+  // no scan yet: a plain stand-in so the light rig can be checked
+  note.textContent = "Statue scan not downloaded yet: stand-in shape";
+  const pts = [[0,0],[.42,0],[.42,.08],[.3,.12],[.26,.55],[.5,.7],[.52,.8],[.2,.95],[.16,1.1],[.3,1.25],[.33,1.45],[.27,1.62],[.12,1.72],[0,1.75]].map(p => new THREE.Vector2(p[0], p[1]));
+  const geo = new THREE.LatheGeometry(pts, 96); geo.computeBoundingBox();
+  const mesh = new THREE.Mesh(geo, holo); mesh.position.y = -0.95; bust.add(mesh);
+});
+
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize); resize();
+
+const clock = new THREE.Clock();
+function frame() {
+  const t = STILL ? 2.0 : clock.getElapsedTime();
+  holo.uniforms.uTime.value = t; coneMat.uniforms.uTime.value = t;
+  holo.uniforms.uPulse.value = STATE === "speaking" ? 0.5 + 0.5 * Math.sin(t * 9.0) : 0;
+  bust.rotation.y = STILL ? -0.45 : Math.sin(t * 0.25 * speed) * TURN;       // turns gently to look around
+  ring.rotation.z = t * 0.6 * speed; gold.rotation.z = -t * 0.15 * speed;
+  ring.material.opacity = STATE === "listening" ? 0.6 + 0.4 * Math.sin(t * 6.0) : 0.9;
+  const p = spGeo.attributes.position;
+  if (!STILL) { for (let i = 0; i < N; i++) { let y = p.getY(i) + 0.004 * speed; if (y > 1.9) y = 0; p.setY(i, y); } p.needsUpdate = true; }
+  renderer.render(scene, camera);
+  if (!STILL) requestAnimationFrame(frame); else setTimeout(() => renderer.render(scene, camera), 300);
+}
+frame();
+
+// live settings from the design tuner (same site only)
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin) return;
+  const s = e.data; if (!s || s.type !== "holo") return;
+  if (s.color) { tint.set(s.color); ringMat.color.set(s.color); ring2.material.color.set(s.color); }
+  if (s.rimColor) rimTint.set(s.rimColor);
+  const u = holo.uniforms;
+  if (s.brightness != null) u.uBright.value = s.brightness;
+  if (s.solid != null) u.uBody.value = s.solid;
+  if (s.edge != null) u.uRimAmt.value = s.edge;
+  if (s.scanlines != null) u.uScan.value = s.scanlines ? 1 : 0;
+  if (s.bands != null) u.uBandAmt.value = s.bands;
+  if (s.sparkles != null) sparks.visible = s.sparkles;
+  if (s.beam != null) cone.visible = s.beam;
+  if (s.goldRing != null) gold.visible = s.goldRing;
+  if (s.turn != null) TURN = s.turn;
+  if (s.dist != null || s.height != null) {
+    camera.position.set(0, s.height ?? camera.position.y, s.dist ?? camera.position.z);
+    camera.lookAt(0, (s.height ?? 0.25) - 0.3, 0);
+  }
+  if (s.state) { STATE = s.state; speed = { idle: 1, listening: 1.6, thinking: 2.6, speaking: 1.3 }[STATE] ?? 1; u.uSpeed.value = speed; }
+  if (STILL) frame();
+});
+</script>
+</body>
+</html>

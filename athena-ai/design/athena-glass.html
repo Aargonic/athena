@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Athena Glass</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@300;400;500;600&display=block" rel="stylesheet">
+<style>
+/* ============================================================
+   ATHENA GLASS — design board (10 Dec 2026)
+   Direction: crest inside a living liquid-glass orb · calm screen
+   with a glance strip · violet with iridescent edges.
+   Everything here is plain CSS so it can move straight into the HUD.
+   ============================================================ */
+:root {
+  /* surfaces */
+  --void: #06040c;
+  --deep: #0e0820;
+  --violet-900: #1c0f3a;
+  --violet-700: #3b1d78;
+  --violet-500: #7b4cf0;
+  --violet-400: #9a73ff;
+  --violet-300: #bfa6ff;
+  --silver: #eeeaf8;
+  --silver-2: #b8b1cf;
+  --silver-3: #7d7696;
+  /* iridescence: used only on edges, the orb and the one active thing */
+  --iri: conic-gradient(from 200deg, #9a73ff, #ff7ad9, #ffb36b, #6be3ff, #7b8cff, #9a73ff);
+  --glass-fill: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.018) 60%, rgba(255,255,255,.035));
+  --glass-line: rgba(255,255,255,.11);
+  --glass-hi: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(0,0,0,.45);
+  --glass-drop: 0 24px 48px -18px rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.35);
+  --glow: 0 0 24px rgba(154,115,255,.45), 0 0 64px rgba(123,76,240,.25);
+  --ok: #7cf0c4;
+  --warn: #ffc46b;
+  --serif: Cinzel, "Trajan Pro", Georgia, serif;
+  --sans: Inter, "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #030207; color: var(--silver); font-family: var(--sans); padding: 56px 48px 96px; }
+.board { max-width: 1440px; margin: 0 auto; }
+.board > header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 40px; gap: 24px; flex-wrap: wrap; }
+.board h1 { font-family: var(--serif); font-weight: 700; font-size: 44px; letter-spacing: .14em; }
+.board h1 small { display: block; font-family: var(--sans); font-weight: 400; font-size: 15px; letter-spacing: .02em; color: var(--silver-2); margin-top: 10px; }
+.legend { display: flex; gap: 10px; flex-wrap: wrap; }
+.sw { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--silver-2); }
+.sw i { width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); }
+section.row { margin-top: 64px; }
+.label { font-size: 12px; letter-spacing: .32em; text-transform: uppercase; color: var(--violet-300); margin-bottom: 6px; }
+.note { font-size: 14px; color: var(--silver-2); max-width: 820px; line-height: 1.6; margin-bottom: 22px; }
+
+/* ---------- glass kit ---------- */
+.glass {
+  position: relative; background: var(--glass-fill); border: 1px solid var(--glass-line);
+  border-radius: 22px; box-shadow: var(--glass-hi), var(--glass-drop);
+  backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+/* iridescent hairline: a conic border drawn through a mask, so only the edge shimmers */
+.iri::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: var(--iri); opacity: .55;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.iri.strong::before { opacity: .9; }
+.pill { border-radius: 999px; }
+.btn { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 22px; font: 500 14px var(--sans); color: var(--silver); cursor: pointer; }
+.btn.primary { background: linear-gradient(180deg, #a27dff, #6a3ce0); border-color: rgba(255,255,255,.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -2px 6px rgba(40,10,110,.6), var(--glow); }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; font-size: 12px; letter-spacing: .06em; color: var(--silver-2); border-radius: 999px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.dot.off { background: var(--silver-3); box-shadow: none; }
+.dot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+.icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- the orb ---------- */
+.orb { position: relative; width: var(--s, 320px); height: var(--s, 320px); border-radius: 50%; isolation: isolate; }
+.orb .halo { position: absolute; inset: -22%; border-radius: 50%; z-index: -1;
+  background: radial-gradient(circle, rgba(123,76,240,.45) 0%, rgba(123,76,240,.12) 40%, transparent 68%); filter: blur(6px); }
+.orb .rim { position: absolute; inset: 0; border-radius: 50%; background: var(--iri); filter: blur(.3px);
+  -webkit-mask: radial-gradient(circle, transparent 64.5%, #000 66%, #000 69%, transparent 70.5%);
+          mask: radial-gradient(circle, transparent 64.5%, #000 66%, #000 69%, transparent 70.5%);
+  animation: spin 14s linear infinite; opacity: .9; }
+.orb .body { position: absolute; inset: 1.5%; border-radius: 50%; overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 30% 18%, rgba(255,255,255,.28), transparent 38%),
+    radial-gradient(90% 80% at 72% 88%, rgba(255,122,217,.35), transparent 55%),
+    radial-gradient(80% 80% at 18% 80%, rgba(107,227,255,.22), transparent 55%),
+    radial-gradient(circle at 50% 50%, #2b1561 0%, #150a33 58%, #0a0518 100%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), inset 0 -18px 40px rgba(0,0,0,.55), inset 0 14px 30px rgba(255,255,255,.08); }
+/* the liquid: two blurred blobs drifting inside the glass */
+.orb .liquid { position: absolute; inset: -20%; border-radius: 50%; mix-blend-mode: screen; filter: blur(18px); opacity: .75;
+  background: radial-gradient(40% 30% at 35% 60%, #8b5cff, transparent 70%), radial-gradient(35% 28% at 65% 40%, #ff6fd2, transparent 70%),
+              radial-gradient(30% 25% at 55% 75%, #59d6ff, transparent 70%);
+  animation: drift 11s ease-in-out infinite alternate; }
+.orb .crest { position: absolute; inset: 17%; width: 66%; height: 66%; object-fit: contain;
+  filter: brightness(1.35) drop-shadow(0 0 6px rgba(230,218,255,.9)) drop-shadow(0 0 22px rgba(154,115,255,.7)); }
+.orb .shine { position: absolute; left: 16%; top: 7%; width: 46%; height: 24%; border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255,255,255,.26), rgba(255,255,255,0)); filter: blur(3px); transform: rotate(-18deg); }
+.orb .ring2 { position: absolute; inset: -7%; border-radius: 50%; border: 1px dashed rgba(191,166,255,.28); animation: spin 40s linear infinite reverse; }
+/* states */
+.orb.listening .ripple { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(191,166,255,.6); animation: ripple 1.8s ease-out infinite; }
+.orb.listening .ripple.b { animation-delay: .9s; }
+.orb.thinking .liquid { animation: drift 2.2s ease-in-out infinite alternate, spin 6s linear infinite; opacity: .95; }
+.orb.thinking .rim { animation-duration: 3s; }
+.orb.speaking .halo { animation: pulse 0.9s ease-in-out infinite; }
+.orb.speaking .bars { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); display: flex; gap: 4px; align-items: flex-end; height: 26px; }
+.orb.speaking .bars i { width: 4px; border-radius: 2px; background: linear-gradient(#ff9be6, #9a73ff); animation: bar 0.8s ease-in-out infinite; }
+.orb.speaking .bars i:nth-child(2){animation-delay:.1s}.orb.speaking .bars i:nth-child(3){animation-delay:.25s}
+.orb.speaking .bars i:nth-child(4){animation-delay:.05s}.orb.speaking .bars i:nth-child(5){animation-delay:.3s}
+.orb.offline { filter: saturate(.15) brightness(.7); }
+.orb.offline .rim, .orb.offline .liquid { animation: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes drift { 0% { transform: translate(-4%, 3%) rotate(0deg) scale(1); } 100% { transform: translate(5%, -4%) rotate(40deg) scale(1.08); } }
+@keyframes ripple { 0% { transform: scale(1); opacity: .8; } 100% { transform: scale(1.45); opacity: 0; } }
+@keyframes pulse { 50% { transform: scale(1.08); opacity: .8; } }
+@keyframes bar { 0%,100% { height: 6px; } 50% { height: 24px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* ---------- screens ---------- */
+.frame { position: relative; overflow: hidden; border-radius: 26px; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 40px 80px -30px rgba(0,0,0,.9); }
+.bg-obsidian { background:
+  radial-gradient(60% 55% at 50% 42%, rgba(91,46,200,.38), transparent 70%),
+  radial-gradient(40% 35% at 85% 95%, rgba(255,111,210,.12), transparent 70%),
+  radial-gradient(35% 30% at 8% 10%, rgba(89,214,255,.08), transparent 70%),
+  linear-gradient(180deg, #0b0718, #05030b); }
+.grain::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+
+/* PC */
+.pc { width: 1280px; height: 800px; max-width: 100%; }
+.pc .top { position: absolute; left: 28px; right: 28px; top: 22px; display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand .mini { --s: 42px; }
+.brand b { font-family: var(--serif); font-weight: 700; letter-spacing: .3em; font-size: 18px; display: block; }
+.brand span { font-size: 10px; letter-spacing: .34em; color: var(--silver-3); }
+.top .right { display: flex; gap: 10px; }
+.pc .stage { position: absolute; left: 0; right: 0; top: 96px; display: grid; place-items: center; }
+.pc .stage .orb { --s: 300px; }
+.state { text-align: center; margin-top: 36px; }
+.state .k { font-size: 11px; letter-spacing: .4em; color: var(--violet-300); text-transform: uppercase; }
+.state .t { font-size: 20px; font-weight: 300; margin-top: 10px; color: var(--silver); }
+.convo { position: absolute; right: 28px; top: 96px; width: 360px; display: flex; flex-direction: column; gap: 12px; }
+.msg { padding: 14px 16px; font-size: 14px; line-height: 1.55; border-radius: 18px; }
+.msg.me { align-self: flex-end; max-width: 80%; background: linear-gradient(180deg, rgba(154,115,255,.32), rgba(123,76,240,.18)); border: 1px solid rgba(191,166,255,.3); border-bottom-right-radius: 6px; }
+.msg.her { border-bottom-left-radius: 6px; }
+.msg .meta { margin-top: 8px; font-size: 10px; letter-spacing: .18em; color: var(--silver-3); text-transform: uppercase; }
+.glance { position: absolute; left: 28px; right: 28px; bottom: 112px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.card { padding: 14px 16px; border-radius: 18px; display: flex; flex-direction: column; gap: 6px; min-height: 78px; }
+.card .h { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: .26em; color: var(--silver-3); text-transform: uppercase; }
+.card .v { font-size: 17px; font-weight: 500; }
+.card .s { font-size: 12px; color: var(--silver-2); }
+.card.live { box-shadow: var(--glass-hi), var(--glass-drop), 0 0 0 1px rgba(124,240,196,.15); }
+.spark { height: 22px; width: 100%; }
+.bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 34px; width: 760px; height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 24px; }
+.bar input { flex: 1; background: none; border: 0; outline: none; color: var(--silver); font: 400 15px var(--sans); }
+.bar input::placeholder { color: var(--silver-3); }
+.round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--silver); }
+.round.primary { background: linear-gradient(180deg, #a27dff, #6a3ce0); box-shadow: inset 0 1px 0 rgba(255,255,255,.45), var(--glow); }
+.hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 11px; color: var(--silver-3); letter-spacing: .04em; }
+.kbd { display: inline-block; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,.14); font-size: 10px; }
+
+/* dashboard sheet */
+.sheet { position: absolute; left: 28px; right: 28px; top: 96px; bottom: 112px; display: grid; grid-template-columns: 1.15fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 16px; }
+.panel { padding: 20px 22px; border-radius: 22px; display: flex; flex-direction: column; gap: 12px; }
+.panel h3 { font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: var(--violet-300); font-weight: 500; display: flex; justify-content: space-between; align-items: center; }
+.panel h3 em { font-style: normal; color: var(--silver-3); letter-spacing: .1em; }
+.svc { display: flex; justify-content: space-between; align-items: center; font-size: 14px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.svc:last-child { border: 0; }
+.svc small { color: var(--silver-3); font-size: 12px; }
+.big { font-size: 40px; font-weight: 300; letter-spacing: -.01em; }
+.big small { font-size: 14px; color: var(--silver-2); margin-left: 6px; }
+.meter { height: 8px; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7b4cf0, #ff7ad9, #ffb36b); }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { font-size: 12px; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); color: var(--silver-2); }
+.tag b { color: var(--silver); font-weight: 500; }
+.file { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.file .ft { width: 34px; height: 40px; border-radius: 8px; display: grid; place-items: center; font-size: 10px; font-weight: 600; letter-spacing: .05em; }
+.ft.x { background: rgba(124,240,196,.14); color: #8ff5cf; border: 1px solid rgba(124,240,196,.3); }
+.ft.w { background: rgba(107,163,255,.14); color: #9cc2ff; border: 1px solid rgba(107,163,255,.3); }
+.ft.p { background: rgba(255,154,107,.14); color: #ffbb94; border: 1px solid rgba(255,154,107,.3); }
+.file small { display: block; color: var(--silver-3); font-size: 12px; }
+.mini-orb { --s: 120px; margin: 4px auto 0; }
+
+/* phone */
+.phones { display: flex; gap: 36px; flex-wrap: wrap; }
+.phone { width: 390px; height: 844px; border-radius: 52px; padding: 0; }
+.phone .status { display: flex; justify-content: space-between; padding: 16px 30px 0; font-size: 13px; font-weight: 600; }
+.phone .ph-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 0; }
+.phone .ph-top .brand b { font-size: 15px; }
+.ph-strip { display: flex; gap: 8px; padding: 14px 20px 0; overflow: hidden; }
+.ph-strip .chip { flex: none; }
+.ph-orb { display: grid; place-items: center; padding: 30px 0 10px; }
+.ph-orb .orb { --s: 176px; }
+.ph-convo { padding: 18px 18px 0; display: flex; flex-direction: column; gap: 10px; }
+.ph-convo .msg { font-size: 14px; }
+.ph-bar { position: absolute; left: 14px; right: 14px; bottom: 30px; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 20px; }
+.ph-bar > span:first-child { flex: 1; color: var(--silver-3); font-size: 15px; }
+.files-list { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.files-list .glass { padding: 14px; border-radius: 18px; }
+.files-list .file { justify-content: space-between; }
+.files-list .dl { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; }
+.seg { display: flex; margin: 16px 18px 0; padding: 4px; gap: 4px; border-radius: 16px; }
+.seg span { flex: 1; text-align: center; padding: 9px 0; font-size: 13px; color: var(--silver-2); border-radius: 12px; }
+.seg span.on { color: var(--silver); background: linear-gradient(180deg, rgba(162,125,255,.55), rgba(106,60,224,.45)); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 0 18px rgba(154,115,255,.35); }
+
+/* states strip */
+.states { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+.st { padding: 26px 10px 22px; border-radius: 24px; display: flex; flex-direction: column; align-items: center; gap: 26px; }
+.st .orb { --s: 150px; }
+.st p { font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: var(--violet-300); }
+.st small { display: block; text-align: center; letter-spacing: 0; text-transform: none; color: var(--silver-2); font-size: 12px; margin-top: 8px; max-width: 190px; line-height: 1.5; }
+
+/* kit */
+.kit { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.kit .cell { padding: 26px; border-radius: 24px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+.kit .row2 { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.toggle { width: 58px; height: 32px; border-radius: 99px; position: relative; }
+.toggle i { position: absolute; top: 3px; left: 29px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #c8b6ff 45%, #8a63ff); box-shadow: 0 0 14px rgba(154,115,255,.8); }
+.toggle.on { background: linear-gradient(180deg, rgba(162,125,255,.6), rgba(106,60,224,.5)); }
+.toggle.offt i { left: 3px; background: radial-gradient(circle at 35% 30%, #fff, #bbb 50%, #777); box-shadow: none; }
+.field { width: 100%; height: 48px; border-radius: 16px; display: flex; align-items: center; gap: 10px; padding: 0 16px; color: var(--silver-3); font-size: 14px; }
+.field.focus { color: var(--silver); box-shadow: var(--glass-hi), 0 0 0 3px rgba(154,115,255,.28), var(--glow); }
+.panel-demo { width: 100%; padding: 18px; border-radius: 20px; }
+.panel-demo h4 { font-size: 11px; letter-spacing: .3em; color: var(--violet-300); font-weight: 500; margin-bottom: 8px; }
+.panel-demo p { font-size: 14px; line-height: 1.6; color: var(--silver-2); }
+
+/* reels */
+.reels { display: flex; gap: 28px; flex-wrap: wrap; }
+.reel { width: 270px; height: 480px; border-radius: 22px; position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 44px; }
+.reel .k { font-size: 8px; letter-spacing: .42em; color: var(--violet-300); }
+.reel .ep { margin-top: 10px; }
+.reel .orb { --s: 150px; margin-top: 34px; }
+.reel h2 { font-family: var(--serif); font-weight: 700; font-size: 25px; line-height: 1.15; text-align: center; padding: 0 22px; margin-top: 40px; text-shadow: 0 0 20px rgba(154,115,255,.4); }
+.reel .d { font-size: 9px; letter-spacing: .3em; color: var(--silver-2); margin-top: 18px; }
+.reel .stat { margin-top: 120px; padding: 18px 26px; border-radius: 20px; text-align: center; }
+.reel .stat .n { font-size: 46px; font-weight: 600; background: linear-gradient(90deg, #c3a8ff, #ff9be6, #ffc08a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.timeline { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07); }
+.timeline div { font-size: 13px; color: var(--silver-2); display: flex; gap: 12px; }
+.timeline span { color: var(--violet-300); font-variant-numeric: tabular-nums; width: 42px; }
+.rationale { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.rationale .glass { padding: 22px; border-radius: 20px; }
+.rationale h4 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.rationale p { font-size: 13px; line-height: 1.6; color: var(--silver-2); }
+</style>
+</head>
+<body>
+<div class="board">
+
+<header>
+  <h1>ATHENA · GLASS<small>Design direction · crest in a living liquid-glass orb · calm screen with a glance strip · violet with iridescent edges</small></h1>
+  <div class="legend">
+    <span class="sw"><i style="background:#06040c"></i>Void</span>
+    <span class="sw"><i style="background:#1c0f3a"></i>Night violet</span>
+    <span class="sw"><i style="background:#7b4cf0"></i>Athena violet</span>
+    <span class="sw"><i style="background:#bfa6ff"></i>Lilac</span>
+    <span class="sw"><i style="background:#eeeaf8"></i>Silver</span>
+    <span class="sw"><i style="background:conic-gradient(from 200deg,#9a73ff,#ff7ad9,#ffb36b,#6be3ff,#7b8cff,#9a73ff)"></i>Iridescent (edges only)</span>
+  </div>
+</header>
+
+<!-- ============ 1. PC: calm ============ -->
+<section class="row">
+  <div class="label">01 · PC window · calm</div>
+  <p class="note">Her orb is the centre of the room. The conversation sits on the right as glass cards, not a wall of text. The glance strip answers "is everything OK?" in one look; it isn't a dashboard.</p>
+  <div class="frame pc bg-obsidian grain">
+    <div class="top">
+      <div class="brand">
+        <div class="orb mini"><div class="body"><img class="crest" src="../hud/athena-crest.svg" alt=""></div><div class="rim"></div></div>
+        <div><b>ATHENA</b><span>WISDOM · STRATEGY · CRAFT</span></div>
+      </div>
+      <div class="right">
+        <span class="glass chip"><span class="dot"></span>Online · NUC</span>
+        <span class="glass chip">Voice on</span>
+        <span class="glass chip">New chat</span>
+        <span class="glass chip"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Dashboard</span>
+      </div>
+    </div>
+
+    <div class="stage" style="left:-300px">
+      <div class="orb speaking">
+        <div class="halo"></div><div class="ring2"></div>
+        <div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div>
+        <div class="rim"></div>
+        <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="state"><div class="k">Speaking</div><div class="t">Your 9 o'clock moved to 10:30.</div></div>
+    </div>
+
+    <div class="convo">
+      <div class="msg me">What's on my calendar this morning?</div>
+      <div class="msg her glass">Two things. Your 9 o'clock moved to 10:30, and the plumber's window is 12 to 2. Want a reminder at 10:15?
+        <div class="meta">Brain 35b · PC · 1.2 s</div></div>
+      <div class="msg me">Yes please</div>
+      <div class="msg her glass iri">Done: reminder at 10:15.<div class="meta">Room mic · your voice 0.64</div></div>
+    </div>
+
+    <div class="glance">
+      <div class="card glass live"><div class="h"><span class="dot"></span>Gaming PC</div><div class="v">On</div><div class="s">Brain ready · 4070 Ti</div></div>
+      <div class="card glass"><div class="h">Brain</div><div class="v">35b · 1.2 s</div>
+        <svg class="spark" viewBox="0 0 120 22" preserveAspectRatio="none"><defs><linearGradient id="sg" x1="0" x2="1"><stop offset="0" stop-color="#7b4cf0"/><stop offset="1" stop-color="#ff7ad9"/></linearGradient></defs><path d="M0 16 L15 14 L30 15 L45 9 L60 11 L75 6 L90 8 L105 4 L120 6" fill="none" stroke="url(#sg)" stroke-width="2"/></svg></div>
+      <div class="card glass"><div class="h"><span class="dot"></span>Room mic</div><div class="v">Listening</div><div class="s">Only your voice</div></div>
+      <div class="card glass"><div class="h">Memory</div><div class="v">42 facts</div><div class="s">Updated 03:30</div></div>
+      <div class="card glass"><div class="h">Outside</div><div class="v">24° · light rain</div><div class="s">Clears by 2 pm</div></div>
+    </div>
+
+    <div class="bar glass pill iri">
+      <input placeholder="Ask Athena anything…">
+      <span class="round glass"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+      <span class="round primary"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+    </div>
+    <div class="hint"><span class="kbd">Enter</span> send · <span class="kbd">Space</span> hold to talk · <span class="kbd">D</span> dashboard · <span class="kbd">Esc</span> close</div>
+  </div>
+</section>
+
+<!-- ============ 2. Orb states ============ -->
+<section class="row">
+  <div class="label">02 · Her states</div>
+  <p class="note">One object, five moods, so you can read her from across the room. The colour stays the same; only the motion changes. With "reduce motion" switched on in Windows or Android, she holds still.</p>
+  <div class="states">
+    <div class="st glass"><div class="orb idle"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div><p>Idle<small>Liquid drifts slowly; the rim turns once every 14 s.</small></p></div>
+    <div class="st glass"><div class="orb listening"><div class="halo"></div><div class="ripple"></div><div class="ripple b"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div><p>Listening<small>Rings pulse outward with your voice.</small></p></div>
+    <div class="st glass"><div class="orb thinking"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div><p>Thinking<small>The liquid swirls; the iridescent rim speeds up.</small></p></div>
+    <div class="st glass"><div class="orb speaking"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div><div class="bars"><i></i><i></i><i></i><i></i><i></i></div></div><p>Speaking<small>The glow breathes with her words; level bars below.</small></p></div>
+    <div class="st glass"><div class="orb offline"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div><p>Offline<small>Frosted grey and still. The glance strip says why.</small></p></div>
+  </div>
+</section>
+
+<!-- ============ 3. PC: dashboard ============ -->
+<section class="row">
+  <div class="label">03 · PC window · dashboard (press D)</div>
+  <p class="note">The full picture slides up over the room when you want it; Esc puts it away. Every card is a real number Athena already has: services, brain speed, memory, files she made, the room.</p>
+  <div class="frame pc bg-obsidian grain">
+    <div class="top">
+      <div class="brand">
+        <div class="orb mini"><div class="body"><img class="crest" src="../hud/athena-crest.svg" alt=""></div><div class="rim"></div></div>
+        <div><b>ATHENA</b><span>DASHBOARD</span></div>
+      </div>
+      <div class="right"><span class="glass chip"><span class="dot"></span>All systems normal</span><span class="glass chip iri">Back to Athena · Esc</span></div>
+    </div>
+    <div class="sheet">
+      <div class="panel glass iri" style="grid-row: span 2">
+        <h3>Athena <em>now</em></h3>
+        <div class="orb mini-orb thinking"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div>
+        <div style="text-align:center"><div class="big">1.2 s<small>median reply today</small></div></div>
+        <svg viewBox="0 0 300 90" style="width:100%;height:90px"><defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a73ff" stop-opacity=".55"/><stop offset="1" stop-color="#9a73ff" stop-opacity="0"/></linearGradient><linearGradient id="al" x1="0" x2="1"><stop offset="0" stop-color="#9a73ff"/><stop offset=".6" stop-color="#ff7ad9"/><stop offset="1" stop-color="#ffb36b"/></linearGradient></defs>
+          <path d="M0 70 C30 62 45 40 75 46 S120 24 150 30 S205 58 230 40 S275 14 300 20 L300 90 L0 90Z" fill="url(#ag)"/>
+          <path d="M0 70 C30 62 45 40 75 46 S120 24 150 30 S205 58 230 40 S275 14 300 20" fill="none" stroke="url(#al)" stroke-width="2.5"/></svg>
+        <div class="tags"><span class="tag"><b>31</b> chats today</span><span class="tag"><b>4</b> by voice</span><span class="tag"><b>2</b> files made</span><span class="tag">Local only · <b>off</b></span></div>
+        <div class="timeline">
+          <div><span>08:41</span>Woke the PC by voice</div>
+          <div><span>09:12</span>Made "Monthly budget"</div>
+          <div><span>03:30</span>Memory updated · +3 facts</div>
+        </div>
+      </div>
+      <div class="panel glass">
+        <h3>Services <em>NUC</em></h3>
+        <div class="svc">Server <small><span class="dot" style="display:inline-block;margin-right:6px"></span>up 14 h</small></div>
+        <div class="svc">Router <small><span class="dot" style="display:inline-block;margin-right:6px"></span>PC brain</small></div>
+        <div class="svc">Room listener <small><span class="dot" style="display:inline-block;margin-right:6px"></span>mic on</small></div>
+        <div class="svc">Phone gateway <small><span class="dot" style="display:inline-block;margin-right:6px"></span>Tailscale</small></div>
+      </div>
+      <div class="panel glass">
+        <h3>Memory <em>03:30 tonight</em></h3>
+        <div class="big">42<small>facts about you</small></div>
+        <div class="meter"><i style="width:38%"></i></div>
+        <div class="tags"><span class="tag">People <b>9</b></span><span class="tag">Plans <b>11</b></span><span class="tag">Preferences <b>8</b></span><span class="tag">Work <b>6</b></span></div>
+      </div>
+      <div class="panel glass">
+        <h3>Files she made <em>Documents\Athena</em></h3>
+        <div class="file"><span class="ft x">XLS</span><div>Monthly budget<small>Today 09:12</small></div></div>
+        <div class="file"><span class="ft w">DOC</span><div>Trip checklist<small>Yesterday</small></div></div>
+        <div class="file"><span class="ft p">PPT</span><div>Project update<small>8 Dec</small></div></div>
+      </div>
+      <div class="panel glass">
+        <h3>The room <em>last hour</em></h3>
+        <div class="big">3<small>times you asked</small></div>
+        <div class="tags"><span class="tag"><b>0</b> strangers ignored</span><span class="tag">Spoke on <b>monitor</b></span></div>
+        <div class="s" style="font-size:13px;color:var(--silver-2)">Last: "switch on the PC" · 08:41</div>
+      </div>
+    </div>
+    <div class="bar glass pill"><input placeholder="Ask Athena anything…"><span class="round glass"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span class="round primary"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>
+  </div>
+</section>
+
+<!-- ============ 4. Phone ============ -->
+<section class="row">
+  <div class="label">04 · Phone app</div>
+  <p class="note">Same orb, same glass, sized for one thumb. Chat and Files become two tabs on a glass switch. The glance strip turns into small chips you can scroll sideways.</p>
+  <div class="phones">
+    <div class="frame phone bg-obsidian grain">
+      <div class="status"><span>09:41</span><span>5G ▮▮▮</span></div>
+      <div class="ph-top"><div class="brand"><div class="orb mini" style="--s:34px"><div class="body"><img class="crest" src="../hud/athena-crest.svg" alt=""></div><div class="rim"></div></div><div><b>ATHENA</b></div></div><span class="glass chip"><span class="dot"></span>Online</span></div>
+      <div class="seg glass"><span class="on">Chat</span><span>Files</span></div>
+      <div class="ph-strip"><span class="glass chip"><span class="dot"></span>PC on</span><span class="glass chip">35b · 1.2 s</span><span class="glass chip">42 facts</span><span class="glass chip">24°</span></div>
+      <div class="ph-orb"><div class="orb listening"><div class="halo"></div><div class="ripple"></div><div class="ripple b"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div></div>
+      <div class="state" style="margin-top:6px"><div class="k">Listening</div></div>
+      <div class="ph-convo">
+        <div class="msg me">Remind me to call the vet at 4</div>
+        <div class="msg her glass iri">I'll remind you at 4 pm today.<div class="meta">Brain 35b · NUC · 1.4 s</div></div>
+      </div>
+      <div class="ph-bar glass pill iri"><span>Message Athena…</span><span class="round glass"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span class="round primary"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>
+    </div>
+
+    <div class="frame phone bg-obsidian grain">
+      <div class="status"><span>09:41</span><span>5G ▮▮▮</span></div>
+      <div class="ph-top"><div class="brand"><div class="orb mini" style="--s:34px"><div class="body"><img class="crest" src="../hud/athena-crest.svg" alt=""></div><div class="rim"></div></div><div><b>ATHENA</b></div></div><span class="glass chip"><span class="dot"></span>Online</span></div>
+      <div class="seg glass"><span>Chat</span><span class="on">Files</span></div>
+      <div class="files-list">
+        <div class="glass iri"><div class="file"><span class="ft x">XLS</span><div style="flex:1">Monthly budget<small>Today 09:12 · 18 KB</small></div><span class="dl glass"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span></div></div>
+        <div class="glass"><div class="file"><span class="ft w">DOC</span><div style="flex:1">Trip checklist<small>Yesterday · 22 KB</small></div><span class="dl glass"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span></div></div>
+        <div class="glass"><div class="file"><span class="ft p">PPT</span><div style="flex:1">Project update<small>8 Dec · 1.1 MB</small></div><span class="dl glass"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span></div></div>
+        <div class="glass"><div class="file"><span class="ft w">DOC</span><div style="flex:1">Rice, step by step<small>Tutorial · waiting for your OK</small></div><span class="dl glass" style="color:var(--warn)"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></span></div></div>
+      </div>
+      <div class="ph-bar glass pill"><span>Ask about a file…</span><span class="round primary"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5. Kit ============ -->
+<section class="row">
+  <div class="label">05 · Glass kit</div>
+  <p class="note">Glass recipe: frosted fill, a bright top edge, a dark bottom edge and a soft drop shadow, so every piece looks thick. The iridescent hairline is kept for the one thing that matters on each screen: her latest answer, the input, the active tab.</p>
+  <div class="kit">
+    <div class="cell glass">
+      <div class="label" style="margin:0">Buttons</div>
+      <div class="row2"><span class="btn primary glass pill">Start talking</span><span class="btn glass pill">Secondary</span><span class="btn glass pill iri">Iridescent</span></div>
+      <div class="row2"><span class="round primary"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="round glass"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span class="round glass iri"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span></div>
+    </div>
+    <div class="cell glass">
+      <div class="label" style="margin:0">Switches &amp; chips</div>
+      <div class="row2"><span class="toggle glass on"><i></i></span><span style="font-size:14px">Room mic</span><span class="toggle glass offt"><i></i></span><span style="font-size:14px;color:var(--silver-3)">Local only</span></div>
+      <div class="row2"><span class="glass chip"><span class="dot"></span>Online</span><span class="glass chip"><span class="dot warn"></span>PC waking</span><span class="glass chip"><span class="dot off"></span>Offline</span></div>
+    </div>
+    <div class="cell glass">
+      <div class="label" style="margin:0">Fields</div>
+      <div class="field glass"><svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg>Search your files</div>
+      <div class="field glass focus">Ask Athena anything…|</div>
+    </div>
+    <div class="cell glass" style="grid-column: span 3">
+      <div class="label" style="margin:0">Answer panel (long answers, code, tutorials)</div>
+      <div class="panel-demo glass iri"><h4>ROOM · 08:41</h4><p><b style="color:var(--silver)">You:</b> Athena, switch on the PC<br>Waking the PC… it's on. Your brain will be ready in about a minute.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6. Reels ============ -->
+<section class="row">
+  <div class="label">06 · Reels &amp; Shorts</div>
+  <p class="note">The title card and number overlay rebuilt in the same glass, so the videos and the app look like one product.</p>
+  <div class="reels">
+    <div class="reel frame bg-obsidian grain">
+      <div class="k">BUILDING ATHENA</div>
+      <span class="glass chip ep" style="height:22px;font-size:8px;letter-spacing:.3em">EPISODE 05</span>
+      <div class="orb thinking"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div>
+      <h2>From <span style="font-family:Inter;font-weight:600">211</span> seconds to a few</h2>
+      <div class="d">19–21 NOV 2026</div>
+    </div>
+    <div class="reel frame" style="background:linear-gradient(160deg,#2a2035,#121018)">
+      <div class="k" style="opacity:.6">OVERLAY ON FOOTAGE</div>
+      <div class="stat glass iri strong"><div class="k" style="font-size:9px">19 NOV · BEFORE</div><div class="n">211 s</div><div style="font-size:11px;color:var(--silver-2)">per reply on the NUC</div></div>
+    </div>
+    <div class="reel frame bg-obsidian grain">
+      <div class="k">BUILDING ATHENA</div>
+      <div class="orb idle" style="--s:120px;margin-top:70px"><div class="halo"></div><div class="body"><div class="liquid"></div><img class="crest" src="../hud/athena-crest.svg" alt=""><div class="shine"></div></div><div class="rim"></div></div>
+      <div class="k" style="margin-top:56px">NEXT · EPISODE 06</div>
+      <h2 style="margin-top:14px;font-size:22px">Pulling the plug on purpose</h2>
+      <span class="btn glass pill iri" style="margin-top:34px;height:34px;font-size:11px">Follow for the next part</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7. Why ============ -->
+<section class="row">
+  <div class="label">07 · Why it looks like this</div>
+  <div class="rationale">
+    <div class="glass"><h4>Glass you can feel</h4><p>Your pins all use thick, lit-from-within glass, not flat cards. Each piece gets a bright top edge, a dark bottom edge and a drop shadow, so the screen has depth without clutter.</p></div>
+    <div class="glass"><h4>One iridescent moment per screen</h4><p>The fluid pink-blue-amber shimmer is the most striking thing in your references, so it's rationed: the orb's rim, plus what needs you right now (her latest answer, the place you type). Used everywhere, it turns into noise.</p></div>
+    <div class="glass"><h4>She stays Athena</h4><p>The helmeted-A crest sits inside the orb, unchanged. The liquid behind it carries the mood, so she reads as alive without losing the identity people will see in the reels.</p></div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

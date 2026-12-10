@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Athena · Her physical form (3 examples)</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@300;400;500;600&display=block" rel="stylesheet">
+<style>
+:root { --neon:#b56cff; --orchid:#e07bff; --lilac:#c9b3ff; --marble:#f3efe7; --marble-2:#bdb5c8; --marble-3:#7f7790; --gold:#d8b46a;
+  --serif: Cinzel, Georgia, serif; --sans: Inter, "Segoe UI", system-ui, sans-serif; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #020104; color: var(--marble); font-family: var(--sans); padding: 56px 48px 80px; }
+.board { max-width: 1440px; margin: 0 auto; }
+h1 { font-family: var(--serif); font-size: 42px; letter-spacing: .14em; }
+h1 em { font-style: normal; color: var(--gold); }
+.lead { font-size: 15px; color: var(--marble-2); max-width: 900px; line-height: 1.6; margin-top: 12px; }
+.meander { height: 14px; opacity: .5; margin: 26px 0 40px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='14' viewBox='0 0 30 14'><path d='M0 13H30M22 13V1H6V9H14V5' fill='none' stroke='%23d8b46a' stroke-width='1.3'/></svg>") repeat-x left center / 30px 14px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.card { position: relative; border-radius: 26px; overflow: hidden; border: 1px solid rgba(201,179,255,.13);
+  background: radial-gradient(60% 45% at 50% 46%, rgba(98,44,214,.38), transparent 72%), linear-gradient(180deg, #0c0717, #040208);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 30px 60px -24px rgba(0,0,0,.9); display: flex; flex-direction: column; }
+.stage { position: relative; height: 560px; }
+.stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.num { position: absolute; top: 18px; left: 22px; font-family: var(--serif); font-size: 13px; letter-spacing: .3em; color: var(--gold); z-index: 3; }
+.info { padding: 6px 26px 28px; }
+.info h2 { font-family: var(--serif); font-size: 22px; letter-spacing: .16em; }
+.info h2 small { display: block; font-family: var(--sans); font-size: 11px; letter-spacing: .28em; color: var(--lilac); margin-top: 6px; }
+.info p { font-size: 13px; line-height: 1.6; color: var(--marble-2); margin-top: 12px; }
+.pc { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.pc div { font-size: 12px; line-height: 1.55; color: var(--marble-2); padding: 12px 14px; border-radius: 14px; background: rgba(201,179,255,.05); border: 1px solid rgba(201,179,255,.1); }
+.pc b { display: block; font-family: var(--serif); font-size: 11px; letter-spacing: .2em; margin-bottom: 4px; }
+.pc .yes b { color: #8be8c6; } .pc .no b { color: #f2a6a6; }
+
+/* ---------- example 2: drawn hologram ---------- */
+.drawn { position: absolute; inset: 0; display: grid; place-items: center; }
+.drawn svg.bust { width: 78%; height: auto; margin-top: -40px; overflow: visible; animation: flicker 4s infinite, sway 9s ease-in-out infinite alternate; transform-origin: 50% 90%; }
+.drawn .ln { fill: none; stroke: #dcb4ff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.drawn .ln.thin { stroke-width: 1; stroke: rgba(220,180,255,.7); }
+.drawn .ln.gold { stroke: var(--gold); }
+.drawn .fill { fill: url(#holoFill); stroke: none; }
+.drawn .glow { filter: drop-shadow(0 0 3px rgba(224,123,255,.9)) drop-shadow(0 0 14px rgba(181,108,255,.7)); }
+.scan { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen;
+  background: repeating-linear-gradient(180deg, rgba(201,179,255,.07) 0 1px, transparent 1px 4px); }
+.band { position: absolute; left: 10%; right: 10%; height: 60px; top: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgba(224,123,255,.16), transparent); animation: band 4.5s linear infinite; }
+.base { position: absolute; left: 50%; bottom: 46px; width: 270px; height: 70px; transform: translateX(-50%); }
+.base i { position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
+.base .r1 { width: 260px; height: 56px; border: 2px solid var(--neon); box-shadow: 0 0 14px var(--neon), inset 0 0 14px rgba(181,108,255,.6); }
+.base .r2 { width: 200px; height: 40px; border: 1px solid rgba(201,179,255,.6); }
+.base .r3 { width: 290px; height: 66px; border: 1px solid rgba(216,180,106,.6); }
+.base .disc { width: 240px; height: 48px; background: radial-gradient(ellipse, rgba(224,123,255,.65), rgba(181,108,255,.15) 55%, transparent 72%); }
+.beam { position: absolute; left: 50%; bottom: 80px; width: 250px; height: 420px; transform: translateX(-50%); pointer-events: none;
+  background: linear-gradient(0deg, rgba(181,108,255,.28), rgba(181,108,255,0)); clip-path: polygon(6% 100%, 94% 100%, 100% 0, 0 0); filter: blur(2px); }
+.sparks { position: absolute; left: 50%; bottom: 90px; width: 220px; height: 380px; transform: translateX(-50%); pointer-events: none;
+  background-image: radial-gradient(1.4px 1.4px at 12% 80%, #fff, transparent), radial-gradient(1px 1px at 30% 40%, #fff, transparent),
+    radial-gradient(1.4px 1.4px at 70% 65%, #f3d9ff, transparent), radial-gradient(1px 1px at 86% 30%, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 52% 15%, #fff, transparent), radial-gradient(1px 1px at 20% 10%, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 62% 88%, #fff, transparent), radial-gradient(1px 1px at 44% 55%, #fff, transparent);
+  animation: rise 6s linear infinite; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 47% { opacity: 1; } 48% { opacity: .78; } 49% { opacity: 1; } 82% { opacity: .92; } }
+@keyframes sway { from { transform: rotate(-1deg); } to { transform: rotate(1deg) translateY(-4px); } }
+@keyframes band { from { top: 4%; } to { top: 82%; } }
+@keyframes rise { from { background-position: 0 0; } to { background-position: 0 -380px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* ---------- example 3: AI portrait frame ---------- */
+.portrait { position: absolute; inset: 40px 34px 150px; border-radius: 20px; border: 1px dashed rgba(216,180,106,.55);
+  display: flex; flex-direction: column; justify-content: flex-end; padding: 20px; overflow: hidden;
+  background: radial-gradient(42% 30% at 50% 34%, rgba(224,123,255,.35), transparent 70%), radial-gradient(60% 50% at 50% 60%, rgba(91,43,214,.3), transparent 72%); }
+.portrait .ghost { position: absolute; left: 50%; top: 6%; width: 62%; transform: translateX(-50%); opacity: .28; filter: blur(1.5px); }
+.portrait .tag { font-family: var(--serif); font-size: 11px; letter-spacing: .3em; color: var(--gold); margin-bottom: 8px; position: relative; }
+.portrait .prompt { position: relative; font-size: 12px; line-height: 1.55; color: var(--marble); background: rgba(5,3,9,.72); border: 1px solid rgba(201,179,255,.18); border-radius: 12px; padding: 12px 14px; }
+.credit { margin-top: 44px; font-size: 12px; color: var(--marble-3); line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>HER PHYSICAL FORM · <em>THREE EXAMPLES</em></h1>
+  <p class="lead">Like your hologram pin: Athena as a figure of light rising from a projector base, replacing the orb everywhere. The crescent, night sky and gold stay around her. Each example shows the same rig (beam, base, sparkles, scanlines) with a different way of making her.</p>
+  <div class="meander"></div>
+
+  <div class="cards">
+    <!-- 1. real statue -->
+    <div class="card">
+      <div class="num">Α΄</div>
+      <div class="stage"><iframe src="hologram/hologram.html?ry=-35" title="Real statue hologram"></iframe></div>
+      <div class="info">
+        <h2>THE STATUE<small>A REAL ANCIENT ATHENA, IN LIGHT</small></h2>
+        <p>A 3D scan of the helmeted Athena bust in the Altes Museum, Berlin, rendered live as a violet hologram: glowing edges, light bands rising through her, slowly turning to look around. Real 3D, so she can turn toward you when she speaks.</p>
+        <div class="pc"><div class="yes"><b>FOR</b>Most real and "physical"; truly Greek; moves in 3D.</div><div class="no"><b>AGAINST</b>Needs the scan (you download it); licence is non-commercial; heavier on the phone.</div></div>
+      </div>
+    </div>
+
+    <!-- 2. drawn -->
+    <div class="card">
+      <div class="num">Β΄</div>
+      <div class="stage">
+        <div class="beam"></div><div class="sparks"></div>
+        <div class="drawn">
+          <svg class="bust glow" viewBox="0 0 400 520">
+            <defs><linearGradient id="holoFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b56cff" stop-opacity=".28"/><stop offset="1" stop-color="#5a2fc4" stop-opacity=".06"/></linearGradient></defs>
+            <!-- plume -->
+            <path class="fill" d="M126 222 C100 150 132 66 212 52 C262 44 298 68 306 104 C290 84 258 74 222 80 C168 90 142 140 150 200 Z"/>
+            <path class="ln" d="M126 222 C100 150 132 66 212 52 C262 44 298 68 306 104"/>
+            <path class="ln thin" d="M134 206 C116 146 142 82 212 64 M142 196 C128 146 152 96 214 76 M150 200 C142 140 168 92 222 80"/>
+            <!-- helmet -->
+            <path class="fill" d="M128 238 C112 170 150 112 214 104 C262 99 298 124 306 160 L322 178 C324 184 318 188 310 186 L300 186 C296 194 288 200 278 203 C236 214 180 228 128 238 Z"/>
+            <path class="ln" d="M128 238 C112 170 150 112 214 104 C262 99 298 124 306 160 L322 178 C324 184 318 188 310 186 L300 186 C296 194 288 200 278 203 C236 214 180 228 128 238 Z"/>
+            <path class="ln thin" d="M140 226 C190 214 240 204 280 196 M262 168 C272 160 292 160 300 170 C290 176 272 176 262 168 Z"/>
+            <path class="ln gold" d="M150 186 C190 150 250 140 296 156"/>
+            <path class="fill" d="M128 238 L278 203 C228 226 214 262 216 292 C218 316 226 336 242 352 C226 352 210 344 190 330 C160 312 134 280 128 238 Z"/>
+            <!-- hair -->
+            <path class="ln thin" d="M150 232 C140 262 150 292 140 318 C134 340 150 356 146 380 M164 236 C158 266 170 296 160 326 C154 350 168 364 164 388 M178 234 C176 262 188 290 180 316 C176 336 186 350 182 366 M278 204 C270 214 262 220 256 232 M266 208 C256 218 246 222 240 236"/>
+            <!-- face -->
+            <path class="fill" d="M280 204 C284 220 288 236 292 246 L311 285 C312 289 308 292 302 292 L298 292 C300 297 301 301 296 304 L291 307 C295 309 297 313 293 316 L287 321 C291 330 293 340 287 348 C277 358 258 360 242 352 C226 336 218 316 216 292 C214 262 228 226 280 204 Z"/>
+            <path class="ln" d="M280 204 C284 220 288 236 292 246 L311 285 C312 289 308 292 302 292 L298 292 C300 297 301 301 296 304 L291 307 C295 309 297 313 293 316 L287 321 C291 330 293 340 287 348 C277 358 258 360 242 352"/>
+            <path class="ln thin" d="M242 352 C230 340 222 320 220 300 M214 268 C206 262 200 272 204 284 C206 292 214 296 220 292"/>
+            <path class="ln" d="M260 250 C266 245 274 245 280 251 C273 254 266 254 260 250 Z M256 240 C266 234 280 236 290 244"/>
+            <!-- neck -->
+            <path class="ln" d="M258 356 C262 380 266 400 272 422 M190 330 C196 360 196 392 190 424"/>
+            <!-- aegis -->
+            <path class="fill" d="M100 500 C118 456 160 432 192 424 L274 422 C308 428 340 452 356 500 Z"/>
+            <path class="ln" d="M100 500 C118 456 160 432 192 424 L274 422 C308 428 340 452 356 500"/>
+            <path class="ln thin" d="M192 424 C200 432 210 420 220 430 C230 440 240 426 250 434 C260 442 268 428 274 422 M140 480 q8 -8 16 0 q8 -8 16 0 M290 480 q8 -8 16 0 q8 -8 16 0 M170 470 q8 -8 16 0 M270 470 q8 -8 16 0"/>
+            <circle class="ln gold" cx="232" cy="462" r="15"/><circle class="ln thin" cx="232" cy="462" r="7"/>
+          </svg>
+        </div>
+        <div class="scan"></div><div class="band"></div>
+        <div class="base"><i class="disc"></i><i class="r3"></i><i class="r1"></i><i class="r2"></i></div>
+      </div>
+      <div class="info">
+        <h2>THE PROFILE<small>DRAWN IN LINES OF LIGHT</small></h2>
+        <p>Her classic profile from ancient Athenian coins (helmet with crest, straight Greek nose, aegis with the gold Gorgon medallion), drawn by me as glowing lines with scanlines and a flicker. A first sketch: lines can be refined.</p>
+        <div class="pc"><div class="yes"><b>FOR</b>Nothing to download; ours to use anywhere, reels included; very light.</div><div class="no"><b>AGAINST</b>Flat, side-on only; more icon than person.</div></div>
+      </div>
+    </div>
+
+    <!-- 3. AI portrait -->
+    <div class="card">
+      <div class="num">Γ΄</div>
+      <div class="stage">
+        <div class="beam"></div><div class="sparks"></div>
+        <div class="portrait">
+          <svg class="ghost" viewBox="0 0 400 520"><path d="M128 238 C112 170 150 112 214 104 C262 99 298 124 306 160 L322 178 L300 186 C296 194 288 200 278 203 L292 246 L311 285 L298 292 L296 304 L287 321 C291 330 293 340 287 348 C277 358 258 360 258 356 L272 422 C308 428 340 452 356 500 L100 500 C118 456 160 432 192 424 C196 392 196 360 190 330 C150 300 128 270 128 238 Z" fill="#c9b3ff"/></svg>
+          <div class="tag">YOUR GENERATED IMAGE GOES HERE</div>
+          <div class="prompt">"Holographic bust of the Greek goddess Athena, front view, Corinthian helmet pushed back with a horsehair crest, calm wise expression, made of translucent violet light and fine scanlines, rising from a circular glowing projector, dark background, cinematic, 4:5, high detail, no text"</div>
+        </div>
+        <div class="base"><i class="disc"></i><i class="r3"></i><i class="r1"></i><i class="r2"></i></div>
+      </div>
+      <div class="info">
+        <h2>THE PORTRAIT<small>PAINTED BY AN IMAGE GENERATOR</small></h2>
+        <p>Closest to your pin: a lifelike face, front-on. I can't paint it myself. Either you make it in an image tool you use, with this prompt, or I install a generator on your PC (Stable Diffusion via ComfyUI on the 4070 Ti; about 7–12 GB to download, with your OK). I then cut it out and add the light effects.</p>
+        <div class="pc"><div class="yes"><b>FOR</b>Most beautiful and human; matches the pin.</div><div class="no"><b>AGAINST</b>A still picture (she can only glow and breathe, not turn); needs a generator.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:22px;flex-direction:row">
+    <div class="stage" style="width:520px;flex:none"><div class="num">Α΄ · 2</div><iframe src="hologram/hologram.html?model=sentinel&rx=0&ry=-30" title="Your model as a hologram"></iframe></div>
+    <div class="info" style="align-self:center;padding:30px 40px">
+      <h2>THE SENTINEL<small>CHOSEN · YOUR MODEL · FULL FIGURE</small></h2>
+      <p>The model you downloaded ("athenas-sentinel"): Athena standing in armour with a crested helmet and spear, through the same hologram rig. A full figure feels more like a presence in the room than a bust; on the PC she'd stand beside the conversation, and on the phone she'd be cropped to waist height.</p>
+      <div class="pc"><div class="yes"><b>FOR</b>Most "physical": a whole goddess, armed; dramatic in reels.</div><div class="no"><b>AGAINST</b>A large model (627,000 triangles) to slim down for the phone.</div></div>
+    </div>
+  </div>
+
+  <p class="credit">Chosen: "Athena's Sentinel" by Ded Makar (Sketchfab), CC BY 4.0: credit required, commercial use allowed. Statue: "Bust of Athena at The Altes Museum, Berlin", Scan the World (MyMiniFactory), licence CC BY-NC-SA: credit required, non-commercial only. Hologram rendering: three.js (MIT).</p>
+  <div class="meander"></div>
+</div>
+</body>
+</html>

@@ -68,6 +68,12 @@ WAKE_PC = re.compile(
     r"\b(?:switch|turn|power|boot|start|fire)\s*(?:on|up)\b.*\b(?:pc|computer|gaming|desktop)\b"
     r"|\b(?:pc|computer|gaming pc|desktop)\b.*\b(?:on|up)\b"
     r"|\bwake\b.*\b(?:pc|computer|desktop)\b", re.IGNORECASE)
+# "Athena, hide the chat" / "show the chat": the PC's HUD hides or shows its conversation. Only a whole
+# short command counts (same pattern as CHAT_CMD in hud/index.html); it never goes to her brain.
+CHAT_UI = re.compile(
+    r"^\s*(?:hey\s+)?(?:athena[\s,!.]*)?(?:please\s+|can you\s+|could you\s+)?"
+    r"(hide|close|put away|minimi[sz]e|show|open|unhide|restore|bring back|bring)\s+(?:the\s+|my\s+)?"
+    r"(?:chat|conversation|messages)(?:\s+back)?(?:\s+please)?[\s.!?]*$", re.IGNORECASE)
 
 
 def settings() -> dict:
@@ -401,6 +407,8 @@ def close_to_athena(text: str) -> bool:
 
 
 def kind_of(command: str) -> str:
+    if CHAT_UI.match(command):
+        return "chat_ui"
     return "wake_pc" if WAKE_PC.search(command) else "chat"
 
 
@@ -565,6 +573,12 @@ class Listener:
             return
         t1 = time.time()
         FEED.publish("heard", text=command, likeness=round(likeness, 2) if self.voice else None, what=kind)
+        if kind == "chat_ui":
+            hide = CHAT_UI.match(command).group(1).lower() in ("hide", "close", "put away", "minimise", "minimize")
+            FEED.publish("ui", action="hide_chat" if hide else "show_chat")
+            log("done", kind=kind, seconds=round(time.time() - t1, 1), ok=True)
+            self.mouth.say("Done.")
+            return
         if kind == "wake_pc":
             # Waking takes a second; waiting for its brain to answer can take ~90 s, so that
             # wait runs on its own and she keeps listening meanwhile.

@@ -1,0 +1,40 @@
+{
+  "_about": "Athena's chosen look, saved by the user in athena-tuner.html on 10 Dec 2026. The HUD, phone app and reels are built from this file.",
+  "model": {
+    "file": "hologram/scan/sentinel.stl",
+    "credit": "\"Athena's Sentinel\" by Ded Makar (Sketchfab), CC BY 4.0"
+  },
+  "settings": {
+    "holoColor": "#b56cff",
+    "rimColor": "#ffc2ef",
+    "brightness": 1.65,
+    "solid": 1.6,
+    "edge": 0.8,
+    "bands": 0,
+    "scanlines": false,
+    "sparkles": true,
+    "beam": true,
+    "goldRing": true,
+    "state": "speaking",
+    "size": 1.3,
+    "position": "centre",
+    "dist": 4.9,
+    "height": -0.2,
+    "turn": 0.25,
+    "chat": "left",
+    "glance": true,
+    "barWidth": 580,
+    "topButtons": true,
+    "caption": false,
+    "accent": "violet",
+    "gold": false,
+    "meander": true,
+    "watermark": false,
+    "font": "Decorative",
+    "text": "Silver",
+    "bg": "Deep violet"
+  },
+  "behaviour": {
+    "chatVisibility": "The user can hide or show the conversation by typing or saying it, e.g. 'hide chat', 'Athena, hide the chat', 'show chat', 'bring the chat back'. Handled on screen at once, not sent to the brain. Remembered between starts. While hidden, her latest reply shows briefly under her so answers are not missed."
+  }
+}

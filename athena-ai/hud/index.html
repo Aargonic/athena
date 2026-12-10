@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest"><!-- served by the phone gateway; makes "Add to Home screen" an app -->
 <meta name="theme-color" content="#0d0817">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Cinzel+Decorative:wght@700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root {
   --void: #0d0817;
@@ -138,6 +138,61 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
   .chips { flex-wrap: wrap; gap: 6px; }
   #hint { display: none; }
 }
+
+/* ================= Athena · Goddess (PC). Built from design/athena-design.json (10 Dec 2026):
+   her hologram ("Athena's Sentinel", CC BY 4.0, Ded Makar) centred, conversation on the left,
+   status cards, deep-violet background, silver text, decorative inscription font, Greek key.
+   The phone keeps the emblem look (no body.goddess there). ================= */
+#her, #convo, #glance, #meander, #toast { display: none; }
+body.goddess {
+  --neon: #b56cff; --deep: #5a2fc4;
+  --silver: #eceff6; --silver-dim: #aab3c5; --lilac: #c99cff; --lilac-soft: #8d6bd6;
+  --serif: "Cinzel Decorative", "Cinzel", Georgia, serif;
+  --glass: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.02) 55%, rgba(255,255,255,.035));
+  --glass-line: rgba(255,255,255,.12);
+  background: radial-gradient(48% 52% at 50% 44%, rgba(90,47,196,.55), transparent 70%), linear-gradient(180deg, #1a0b36, #07030f);
+}
+body.goddess #core { display: none; }
+body.goddess #her { display: block; position: fixed; z-index: 1; left: 50%; top: 6vh; height: 92vh; aspect-ratio: 470 / 560; transform: translateX(-50%); }
+body.goddess #her iframe { width: 100%; height: 100%; border: 0; background: transparent; pointer-events: none; }
+body.goddess #her .touch { position: absolute; left: 25%; right: 25%; top: 8%; bottom: 22%; cursor: pointer; border-radius: 40%; }
+.g-glass { background: var(--glass); border: 1px solid var(--glass-line); border-radius: 18px; backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -1px 0 rgba(0,0,0,.5), 0 20px 40px -18px rgba(0,0,0,.75); }
+body.goddess .chip { background: var(--glass); border-color: var(--glass-line); backdrop-filter: blur(16px); }
+body.goddess .brand .word { font-family: var(--serif); }
+/* conversation, left */
+body.goddess #convo { display: flex; flex-direction: column; gap: 12px; position: fixed; z-index: 4; left: 28px; top: 104px; bottom: 214px; width: min(420px, 34vw);
+  overflow-y: auto; padding: 4px 8px 4px 2px; transition: opacity .35s ease, transform .35s ease; scrollbar-width: thin; scrollbar-color: rgba(181,108,255,.4) transparent; }
+body.goddess #convo.away { opacity: 0; transform: translateX(-30px); pointer-events: none; }
+#convo .msg { padding: 13px 16px; font-size: 14.5px; line-height: 1.55; border-radius: 18px; flex: none; }
+#convo .msg.me { align-self: flex-end; max-width: 84%; border-bottom-right-radius: 6px;
+  background: linear-gradient(180deg, rgba(181,108,255,.45), rgba(90,47,196,.35)); border: 1px solid rgba(181,108,255,.45); }
+#convo .msg.her { border-bottom-left-radius: 6px; max-height: 60vh; overflow-y: auto; }
+#convo .msg.her.latest { border-color: rgba(181,108,255,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 0 26px -6px rgba(181,108,255,.55); }
+#convo .msg .tag { font-family: var(--serif); font-size: 10px; letter-spacing: .3em; color: var(--lilac); margin-bottom: 6px; }
+#convo .msg p { margin: 0 0 8px; } #convo .msg p:last-child { margin: 0; } #convo .msg ul { margin: 0 0 8px 20px; }
+#convo .msg code { font-family: Consolas, monospace; background: rgba(0,0,0,.35); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+#convo .msg pre { background: rgba(5,2,12,.75); border: 1px solid var(--glass-line); border-radius: 10px; padding: 10px 12px; overflow-x: auto; margin: 6px 0; }
+#convo .msg pre code { background: none; padding: 0; }
+#convo .meta { margin-top: 7px; font-size: 10px; letter-spacing: .16em; color: var(--silver-dim); text-transform: uppercase; opacity: .8; }
+/* status cards */
+body.goddess #glance { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; position: fixed; z-index: 4; left: 28px; right: 28px; bottom: 104px; }
+#glance .card { padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#glance .h { font-family: var(--serif); font-size: 10px; letter-spacing: .24em; color: var(--silver-dim); text-transform: uppercase; display: flex; gap: 8px; align-items: center; }
+#glance .v { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#glance .s { font-size: 12px; color: var(--silver-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* her status line, just above the cards */
+body.goddess #caption { top: auto; bottom: 196px; font-size: 15px; width: min(520px, 40vw); text-shadow: 0 2px 12px #000; }
+body.goddess #caption #captionText:empty { display: none; }
+body.goddess #panels { display: none; }
+body.goddess #bar { width: min(580px, 92vw); background: var(--glass); border-color: rgba(181,108,255,.5); }
+body.goddess #sendBtn { background: linear-gradient(180deg, #c99cff, #5a2fc4); box-shadow: 0 0 22px rgba(181,108,255,.55); border-color: rgba(255,255,255,.3); }
+body.goddess #meander { display: block; position: fixed; z-index: 2; left: 28px; right: 28px; bottom: 6px; height: 14px; opacity: .5;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='14' viewBox='0 0 30 14'><path d='M0 13H30M22 13V1H6V9H14V5' fill='none' stroke='%23d8b46a' stroke-width='1.3'/></svg>") repeat-x left center / 30px 14px; }
+body.goddess #hint { bottom: 24px; left: auto; right: 32px; transform: none; font-size: 10px; opacity: .7; }
+body.goddess #toast { display: block; position: fixed; z-index: 7; left: 50%; top: 84px; transform: translateX(-50%); padding: 8px 16px; font-size: 13px; color: var(--silver-dim);
+  border-radius: 99px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+@media (max-width: 1100px) { body.goddess #glance { grid-template-columns: repeat(3, 1fr); } body.goddess #glance .card:nth-child(n+4) { display: none; } }
 </style>
 </head>
 <body>
@@ -177,6 +232,18 @@ body.panels #panels { opacity: 1; pointer-events: auto; }
 
 <div id="caption"><span class="state" id="stateText">Online</span><span id="captionText">Good to see you. Type below, or click my emblem to talk.</span></div>
 <div id="panels"></div>
+<!-- PC only (body.goddess): her hologram, the conversation, status cards, Greek key -->
+<div id="her"></div>
+<div id="convo" aria-live="polite"></div>
+<div id="glance">
+  <div class="card g-glass"><div class="h"><span class="dot" id="gSrvDot"></span>Athena</div><div class="v" id="gSrv">Connecting</div><div class="s" id="gSrvS">Her server on the NUC</div></div>
+  <div class="card g-glass"><div class="h">Brain</div><div class="v" id="gBrain">—</div><div class="s" id="gBrainS">Who answers next</div></div>
+  <div class="card g-glass"><div class="h"><span class="dot" id="gRoomDot"></span>Room mic</div><div class="v" id="gRoom">—</div><div class="s" id="gRoomS">Say "Athena, …" in the room</div></div>
+  <div class="card g-glass"><div class="h">Voice</div><div class="v" id="gVoice">On</div><div class="s">Her replies, spoken</div></div>
+  <div class="card g-glass"><div class="h">Last reply</div><div class="v" id="gLast">—</div><div class="s" id="gLastS">No replies yet</div></div>
+</div>
+<div id="meander"></div>
+<div id="toast" class="g-glass"></div>
 
 <form id="bar" action="#">
   <input id="msg" placeholder="Ask Athena anything…" autocomplete="off" enterkeyhint="send">
@@ -231,6 +298,24 @@ const BRAIN = PHONE ? location.origin + "/brain"
   : /^http:\/\/127\.0\.0\.1:\d+$/.test(PARAMS.get("brain") || "") ? PARAMS.get("brain") : "";
 const $ = (id) => document.getElementById(id);
 const core = $("core");
+// The goddess look (her hologram, conversation on the left, status cards) is for the PC.
+const GODDESS = !PHONE;
+if (GODDESS) {
+  document.body.classList.add("goddess");
+  $("hint").textContent = "Enter to send · click Athena or the mic to speak · say or type “hide chat” / “show chat” · F11 full screen";
+}
+// Her hologram: the chosen look from design/athena-design.json (saved in the design tuner).
+const HOLO = { type: "holo", color: "#b56cff", rimColor: "#ffc2ef", brightness: 1.65, solid: 1.6, edge: 0.8, bands: 0,
+  scanlines: false, sparkles: true, beam: true, goldRing: true, turn: 0.25, dist: 4.9, height: -0.2 };
+let holoFrame = null, holoState = "idle";
+function holo(extra) { try { holoFrame?.contentWindow?.postMessage({ ...HOLO, state: holoState, ...extra }, location.origin); } catch (e) {} }
+if (GODDESS) {
+  holoFrame = document.createElement("iframe");
+  holoFrame.title = "Athena"; holoFrame.src = "hologram/hologram.html?model=sentinel&rx=0&ry=-30";
+  holoFrame.addEventListener("load", () => setTimeout(() => holo(), 200));
+  const touch = document.createElement("div"); touch.className = "touch"; touch.title = "Click to talk";
+  $("her").append(holoFrame, touch);
+}
 let history = [];
 let speakOn = true;
 try { speakOn = localStorage.getItem("athena.voice") !== "off"; } catch (e) {}
@@ -264,6 +349,7 @@ function setState(s) {
   core.classList.remove("idle", "listening", "thinking", "speaking");
   core.classList.add(s === "offline" ? "idle" : s);
   $("stateText").textContent = STATE_TEXT[s] || s;
+  holoState = s === "offline" ? "idle" : s; holo();
 }
 function caption(text) { $("captionText").textContent = text; }
 
@@ -295,9 +381,16 @@ async function checkServer() {
       } catch (e) { /* router unreachable: keep the server's own default */ }
     }
     if (label) $("brainChip").textContent = label;
+    if (GODDESS) {
+      $("gSrvDot").className = "dot on"; $("gSrv").textContent = "Online"; $("gSrvS").textContent = WHERE ? "Her server · " + WHERE : "Her server";
+      const m = (label || "").replace(/^Brain /, "").split(" · ");
+      $("gBrain").textContent = m[0] || brainModel || "—";
+      $("gBrainS").textContent = m[1] ? "on the " + m[1].replace(" (next)", "") + (label.includes("(next)") ? " (next reply)" : "") : (powerMode === false ? "the NUC's (PC off)" : "");
+    }
     return true;
   } catch (e) {
     $("srvDot").className = "dot off"; $("srvText").textContent = "Server offline";
+    if (GODDESS) { $("gSrvDot").className = "dot off"; $("gSrv").textContent = "Offline"; $("gSrvS").textContent = "Reconnecting by herself"; }
     return false;
   }
 }
@@ -325,6 +418,7 @@ function md(text) {
 
 /* ---------------- panels ---------------- */
 function showPanel(title, text, meta) {
+  if (GODDESS) return addMsg("her", text, meta, title === "Athena" ? "" : title);
   document.body.classList.add("panels");
   core.classList.add("docked");
   const p = document.createElement("div");
@@ -343,13 +437,57 @@ addEventListener("keydown", (e) => {
   if (e.key === "F11" && window.pywebview && window.pywebview.api) { e.preventDefault(); window.pywebview.api.toggle_fullscreen(); }
 });
 
+/* ---------------- the conversation (PC) ---------------- */
+function addMsg(who, text, meta, tag) {
+  if (!GODDESS) return;
+  const c = $("convo");
+  c.querySelectorAll(".latest").forEach((m) => m.classList.remove("latest"));
+  const m = document.createElement("div");
+  m.className = "msg " + who + (who === "her" ? " g-glass latest" : "");
+  m.innerHTML = (tag ? `<div class="tag">${esc(tag)}</div>` : "") + (who === "me" ? esc(text) : md(text)) + (meta ? `<div class="meta">${esc(meta)}</div>` : "");
+  c.append(m);
+  while (c.children.length > 60) c.firstElementChild.remove();
+  c.scrollTop = c.scrollHeight;
+}
+
+/* ---------------- "hide chat" / "show chat": typed, said into the mic, or said in the room ---------------- */
+// Handled on screen at once and never sent to her brain. Only whole short commands count, so
+// "what is the chat about?" or "show chat to John" still go to her as normal questions.
+// (The NUC listener has the same pattern for "Athena, hide the chat" said in the room.)
+const CHAT_CMD = /^\s*(?:hey\s+)?(?:athena[\s,!.]*)?(?:please\s+|can you\s+|could you\s+)?(hide|close|put away|minimi[sz]e|show|open|unhide|restore|bring back|bring)\s+(?:the\s+|my\s+)?(?:chat|conversation|messages)(?:\s+back)?(?:\s+please)?[\s.!?]*$/i;
+function chatCommand(text) {
+  const m = (text || "").match(CHAT_CMD);
+  return m ? (/^(hide|close|put away|minimi[sz]e)$/i.test(m[1]) ? "hide" : "show") : null;
+}
+let chatHidden = false;
+try { chatHidden = localStorage.getItem("athena.chatHidden") === "1"; } catch (e) {}
+function setChat(hidden, quiet) {
+  chatHidden = hidden;
+  try { localStorage.setItem("athena.chatHidden", hidden ? "1" : "0"); } catch (e) {}
+  $("convo").classList.toggle("away", hidden);
+  if (!quiet) toast(hidden ? "Chat hidden · say or type “show chat” to bring it back" : "Chat shown");
+}
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => (el.style.opacity = 0), 2600); }
+if (GODDESS) setChat(chatHidden, true);
+// Her own words go to the conversation; under her only while the chat is hidden (for 8 s).
+function herWords(text) {
+  if (!GODDESS) return caption(text);
+  if (!chatHidden) return caption("");
+  caption(text.length > 220 ? text.slice(0, 220) + "…" : text);
+  clearTimeout(herWords.h); herWords.h = setTimeout(() => caption(""), 8000);
+}
+
 /* ---------------- talking to Athena ---------------- */
 async function ask(text) {
   text = text.trim(); if (!text) return;
+  const cmd = GODDESS && chatCommand(text);
+  if (cmd) { setChat(cmd === "hide"); setState("idle"); caption(""); return; }
+  addMsg("me", text);
+  const t0 = performance.now();
   history.push({ role: "user", content: text });
   setState("thinking");
   // Say why it may take a while, instead of a silent wait (step E: the NUC alone took 2-4 min).
-  caption("“" + text + "”" + (powerMode === false ? "  ·  on the NUC's slower brain (the PC's is off); this can take a minute or two" : ""));
+  caption((GODDESS ? "" : "“" + text + "”") + (powerMode === false ? "  ·  on the NUC's slower brain (the PC's is off); this can take a minute or two" : ""));
   let reply = "", meta = "";
   // If the server can't be reached, the app's link repairs itself (athena_link.py): say so,
   // wait for it (up to 30 s) and send the message again once, instead of giving up.
@@ -400,7 +538,12 @@ async function ask(text) {
   history.push({ role: "assistant", content: reply });
   checkServer();   // refresh the Brain chip from the reply that just came back
   const long = reply.length > 280 || reply.includes("```") || reply.split("\n").length > 4;
-  if (long) { showPanel("Athena", reply, meta); caption(reply.split(/\n/)[0].slice(0, 160)); }
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  if (GODDESS) {
+    addMsg("her", reply, [meta, secs + " s"].filter(Boolean).join(" · "));
+    herWords(reply.split(/\n/)[0]);
+    $("gLast").textContent = secs + " s"; $("gLastS").textContent = "at " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } else if (long) { showPanel("Athena", reply, meta); caption(reply.split(/\n/)[0].slice(0, 160)); }
   else caption(reply);
   if (speakOn) await speak(long ? reply.replace(/```[\s\S]*?```/g, " I've put the code on screen. ") : reply);
   setState("idle");
@@ -501,9 +644,14 @@ core.onclick = toggleMic;
 $("voiceBtn").textContent = speakOn ? "Voice on" : "Voice off";
 $("voiceBtn").onclick = () => {
   speakOn = !speakOn; $("voiceBtn").textContent = speakOn ? "Voice on" : "Voice off";
+  if (GODDESS) $("gVoice").textContent = speakOn ? "On" : "Off";
   try { localStorage.setItem("athena.voice", speakOn ? "on" : "off"); } catch (e) {}
 };
-$("clearBtn").onclick = () => { history = []; closePanels(); caption("New conversation. What's next?"); };
+$("clearBtn").onclick = () => { history = []; closePanels(); if (GODDESS) $("convo").innerHTML = ""; caption("New conversation. What's next?"); };
+if (GODDESS) {
+  $("gVoice").textContent = speakOn ? "On" : "Off";
+  $("her").querySelector(".touch").onclick = toggleMic;
+}
 $("msg").focus();
 
 /* ---------------- the room: what the NUC's mic heard and her answers ---------------- */
@@ -521,26 +669,35 @@ async function roomFeed() {
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
       fails = 0;
+      if (GODDESS) { $("gRoomDot").className = "dot on"; $("gRoom").textContent = "Listening"; $("gRoomS").textContent = "Only your voice"; }
       for (const e of j.events || []) roomEvent(e);
       last = j.last;
     } catch (e) {
       fails++;   // the NUC or the tunnel is down: try again, slower
+      if (GODDESS && fails > 1) { $("gRoomDot").className = "dot off"; $("gRoom").textContent = "Can't reach"; $("gRoomS").textContent = "The NUC's listener"; }
       await new Promise((ok) => setTimeout(ok, Math.min(30000, 2000 * fails)));
     }
   }
 }
 function roomEvent(e) {
   const like = typeof e.likeness === "number" ? ` · your voice ${e.likeness.toFixed(2)}` : "";
+  if (e.kind === "ui") {            // "Athena, hide the chat" said in the room
+    if (GODDESS && (e.action === "hide_chat" || e.action === "show_chat")) setChat(e.action === "hide_chat");
+    return;
+  }
+  if (e.kind === "heard" && e.what === "chat_ui") return;
   if (e.kind === "heard") {
     roomHeard = e.text || ""; roomLike = like;
     setState("thinking");
-    caption(`In the room you said: “${roomHeard}”`);
+    caption(GODDESS ? "" : `In the room you said: “${roomHeard}”`);
+    if (GODDESS) addMsg("me", roomHeard);
     history.push({ role: "user", content: roomHeard });
   } else if (e.kind === "reply") {
     setState("idle");
-    caption(e.text);
+    if (GODDESS) herWords(e.text); else caption(e.text);
     history.push({ role: "assistant", content: e.text });
-    showPanel("ROOM", (roomHeard ? `**You:** ${roomHeard}\n\n` : "") + e.text,
+    if (GODDESS) addMsg("her", e.text, "Heard by the NUC's mic" + roomLike + (e.seconds ? ` · ${e.seconds} s` : ""), "ROOM");
+    else showPanel("ROOM", (roomHeard ? `**You:** ${roomHeard}\n\n` : "") + e.text,
       "Heard by the NUC's mic" + roomLike + (e.seconds ? ` · ${e.seconds} s` : ""));
     roomHeard = "";
   } else if (e.kind === "again") {

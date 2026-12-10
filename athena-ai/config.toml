@@ -45,3 +45,6 @@ agent = "orchestrator"
 # OpenJarvis keeps only the start and end of SOUL.md beyond this many characters, dropping
 # the middle (where her rules are). SOUL.md is ~4,700 characters; the default is 4,000.
 soul_max_chars = 8000
+# MEMORY.md is rewritten nightly by athena_memory.py and kept under ~5,000 characters;
+# the default limit (2,500) would cut its middle out.
+memory_max_chars = 6000

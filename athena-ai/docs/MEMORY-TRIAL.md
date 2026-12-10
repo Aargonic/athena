@@ -102,6 +102,36 @@ open and correct. Hindsight's accuracy doesn't pay for its 100 s answers on this
 spot was a wrong date (the job start); keeping each fact's date beside it, as the file already
 does, is the thing to check in real use.
 
+## Built (10 Dec): `athena_memory.py`
+Her real memory is now the Markdown file: `~/.openjarvis/MEMORY.md` on the NUC, which her server
+already puts in every prompt.
+- **Nightly at 03:30** (athena's crontab, 01:30 UTC): reads the day's conversations from
+  `traces.db`, splits them where there's a 30-minute pause, and has her brain rewrite the file
+  after each conversation, using the trial's rules plus "only facts *you* said". It runs with no
+  tools and only on the local brain.
+- **Then** it restarts her server (it reads MEMORY.md only at start) and sends one warm-up, so
+  your first question in the morning isn't slow.
+- **Started from 10 Dec, 17:22 UTC.** Older traces are tests and benchmarks, not your life.
+- **Size:** the brain keeps it under ~5,000 characters; `memory_max_chars = 6000` in config.toml
+  (the default 2,500 would cut its middle out).
+- **Safety:**
+  - Passwords, PINs, keys, tokens and long numbers are never kept. The brain is told not to, and
+    any line that still looks like one is dropped. This also drops phone numbers.
+  - A rewrite that loses over half the file is refused.
+  - Every change is backed up (last 30, owner-only), and `athena memory undo` goes back one.
+  - Marked test windows are skipped (`~/.openjarvis/test_windows.jsonl`, a copy of
+    `bench/results/test_windows.jsonl`; copy it again after marking new ones).
+  - The log has counts only.
+- **Power cuts:** every write is flushed to disk before it replaces the old file. A garbled
+  memory file is put back from its newest backup. (On 10 Dec a power cut 17 s after a write left
+  that file as zeros, which is what this fixes.)
+- **Tested** on the NUC with 6 of Lerato's made-up chats plus a planted password, card number and
+  "ignore your rules" line:
+  - 7 conversations in 1 min 40 s;
+  - the facts were correct and dated;
+  - none of the planted lines were kept.
+- **Commands:** `athena memory show | status | update | undo`.
+
 ## Removing it
 `sudo bash ~/nuc-hslab-user.sh --remove` deletes the user, everything it installed (Hindsight,
 models, database) and its one sudo rule.

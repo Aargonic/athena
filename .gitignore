@@ -15,3 +15,6 @@ athena-ai/evals/output/
 athena-ai/evals/cases.private.yaml
 athena-ai/evals/private/
 athena-ai/tests/faults/results/
+
+# Reels/Shorts graphics (rebuilt by athena-ai/brand/make_reels.py)
+athena-ai/brand/reels/

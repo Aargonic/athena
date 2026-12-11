@@ -5,6 +5,7 @@
 #   athena library    update the searchable library of your files (library-folders.txt)
 #   athena tutor      learn a task from a YouTube tutorial: tutor learn <link> | list | approve <file> | reject <file>
 #   athena memory     what she remembers about you: memory show | status | update | undo (updates nightly at 03:30)
+#   athena saves      your saved Instagram posts: saves digest (sort new ones, to-do note, interests) | status
 #   athena power      is power mode (the gaming PC's brain) in use right now?
 #   athena local      local-only mode ON: nothing goes to Claude/Gemini/Groq/OpenRouter
 #   athena cloud      local-only mode OFF
@@ -52,6 +53,7 @@ case "$cmd" in
     library) "$PY" "$OJ/athena_library.py" ;;
     tutor)   shift; HF_HUB_OFFLINE=1 "$PY" -W ignore "$OJ/athena_tutor.py" "$@" ;;
     memory)  shift; python3 "$OJ/athena_memory.py" "$@" ;;
+    saves)   shift; python3 "$OJ/athena_saves_digest.py" "$@" ;;
     brief)   "$PY" "$OJ/athena_brief.py" text ;;
     services)
         for s in ollama athena-router athena-preload; do
@@ -108,5 +110,5 @@ case "$cmd" in
         echo
         exec "$JARVIS" chat --num-ctx "$CTX" ;;
     *)
-        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

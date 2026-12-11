@@ -22,6 +22,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -42,7 +43,8 @@ import java.util.concurrent.Executors
  *
  * The calls it makes are the four the gateway allows (/v1/info, chat, speak, listen) plus the
  * Brain chip's status (/brain/athena/brain), /v1/reply/<id> to pick up a reply it missed, and
- * /v1/files to list and download the files she made (Word/Excel/PowerPoint, kept on the PC).
+ * /v1/files to list and download the files she made (Word/Excel/PowerPoint, kept on the PC), and
+ * /v1/saves for the To-do and Watch later tabs (your Instagram saves, sorted on the NUC).
  *
  * Missed replies: if you leave the app while she's thinking, Android may cut the connection. Each
  * message carries an id (X-Athena-Reply-Id); the gateway keeps her reply under it for 30 minutes,
@@ -50,13 +52,19 @@ import java.util.concurrent.Executors
  */
 class MainActivity : Activity() {
 
-    // Her colours, from the desktop interface.
-    private val bg = Color.parseColor("#0D0817")
+    // Her colours: the goddess look from the PC (design/athena-design.json).
+    private val top = Color.parseColor("#1A0B36")
+    private val bg = Color.parseColor("#07030F")
     private val panel = Color.parseColor("#1A1029")
     private val line = Color.parseColor("#3A2A55")
-    private val violet = Color.parseColor("#9B7BFF")
-    private val ink = Color.parseColor("#EFE9FF")
-    private val dim = Color.parseColor("#A99BC8")
+    private val violet = Color.parseColor("#B56CFF")
+    private val deep = Color.parseColor("#5A2FC4")
+    private val lilac = Color.parseColor("#C99CFF")
+    private val gold = Color.parseColor("#D8B46A")
+    private val glassFill = Color.parseColor("#14FFFFFF")
+    private val glassLine = Color.parseColor("#26FFFFFF")
+    private val ink = Color.parseColor("#ECEFF6")
+    private val dim = Color.parseColor("#AAB3C5")
     private val green = Color.parseColor("#4ADE80")
     private val red = Color.parseColor("#F87171")
 
@@ -91,22 +99,37 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ layout
+    // The goddess look (design/athena-design.json): deep violet, her hologram above the
+    // conversation, glass bubbles and chips, a gold Greek-key edge, and tabs for your saves.
+
+    private lateinit var holo: ImageView
+    private lateinit var holoBox: FrameLayout
+    private lateinit var chatPage: LinearLayout
+    private lateinit var savesPage: ScrollView
+    private lateinit var savesList: LinearLayout
+    private lateinit var bar: LinearLayout
+    private val tabViews = mutableListOf<TextView>()
+    private var tab = 0                 // 0 chat, 1 to-do, 2 watch later
+    private var chatHidden = false
+    private var saves: JSONObject? = null
+    private var holoAnim: android.animation.ObjectAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bg
+        window.statusBarColor = top
         window.navigationBarColor = bg
         voiceOn = prefs.getBoolean("voice", true)
+        chatHidden = prefs.getBoolean("chatHidden", false)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, Color.parseColor("#12072A"), bg))
         }
 
-        // Header: mark, name, status, Brain chip, voice and new chat.
+        // Header: crest, name and motto; then status and Brain chips.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(10))
+            setPadding(dp(16), dp(12), dp(16), dp(6))
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -114,19 +137,25 @@ class MainActivity : Activity() {
         }
         val mark = ImageView(this).apply {
             setImageBitmap(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
         }
-        val title = TextView(this).apply {
-            this.text = "ATHENA"
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        names.addView(TextView(this).apply {
+            text = "ATHENA"
             setTextColor(ink)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            letterSpacing = 0.25f
-            setPadding(dp(12), 0, 0, 0)
+            letterSpacing = 0.3f
             setOnLongClickListener { askForAddress(); true }
-        }
+        })
+        names.addView(TextView(this).apply {
+            text = "WISDOM · STRATEGY · CRAFT"
+            setTextColor(lilac)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            letterSpacing = 0.3f
+        })
         titleRow.addView(mark)
-        titleRow.addView(title)
+        titleRow.addView(names)
         header.addView(titleRow)
 
         val chips = LinearLayout(this).apply {
@@ -137,7 +166,7 @@ class MainActivity : Activity() {
         val statusChip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pill(panel, line)
+            background = glass()
             setPadding(dp(10), dp(5), dp(10), dp(5))
         }
         statusDot = View(this).apply {
@@ -148,7 +177,7 @@ class MainActivity : Activity() {
         statusChip.addView(statusDot)
         statusChip.addView(statusText)
         brainChip = small("Brain …").apply {
-            background = pill(panel, line)
+            background = glass()
             setPadding(dp(10), dp(5), dp(10), dp(5))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -156,10 +185,55 @@ class MainActivity : Activity() {
         chips.addView(statusChip)
         chips.addView(brainChip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
         header.addView(chips)
+        root.addView(header)
 
-        val actions = LinearLayout(this).apply {
+        // Tabs: Chat, To-do, Watch later.
+        val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
+            background = glass(18f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        listOf("Chat", "To-do", "Watch later").forEachIndexed { i, label ->
+            val t = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener { showTab(i) }
+            }
+            tabViews.add(t)
+            tabs.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(tabs, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(6)
+        })
+
+        val pages = FrameLayout(this)
+
+        // Chat page: her hologram on its projector, the chat's own buttons, then the conversation.
+        chatPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        holoBox = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                colors = intArrayOf(Color.parseColor("#665A2FC4"), Color.TRANSPARENT)
+                gradientRadius = dp(170).toFloat()
+                setGradientCenter(0.5f, 0.55f)
+            }
+            setOnClickListener { toggleMic() }
+        }
+        holo = ImageView(this).apply {
+            setImageResource(R.drawable.athena_holo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            contentDescription = "Athena"
+        }
+        holoBox.addView(holo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            topMargin = dp(4); bottomMargin = dp(4)
+        })
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            setPadding(0, dp(4), dp(12), 0)
         }
         voiceBtn = chipButton(if (voiceOn) "Voice on" else "Voice off") {
             voiceOn = !voiceOn
@@ -172,33 +246,44 @@ class MainActivity : Activity() {
             note("New chat. What can I do for you?")
         }
         val files = chipButton("Files") { showFiles() }
+        val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) } }
         actions.addView(voiceBtn)
-        actions.addView(newChat, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
-        actions.addView(files, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
-        header.addView(actions)
-        root.addView(header)
-        root.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+        actions.addView(newChat, gap())
+        actions.addView(files, gap())
+        holoBox.addView(actions, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.TOP))
+        chatPage.addView(holoBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.9f))
 
-        // The conversation.
         transcript = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(4), dp(12), dp(8))
         }
-        scroll = ScrollView(this).apply { addView(transcript); isFillViewport = true }
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        scroll = ScrollView(this).apply { addView(transcript); isFillViewport = true; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24)) }
+        chatPage.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.1f))
+        pages.addView(chatPage)
+
+        // Saves pages (To-do, Watch later): one list, filled by showTab.
+        savesList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(4), dp(14), dp(14))
+        }
+        savesPage = ScrollView(this).apply { addView(savesList); visibility = View.GONE }
+        pages.addView(savesPage)
+        root.addView(pages, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // Input bar: text, mic, send.
-        val bar = LinearLayout(this).apply {
+        bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(10))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         input = EditText(this).apply {
             hint = "Ask Athena anything…"
             setHintTextColor(dim)
             setTextColor(ink)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            background = pill(panel, line, 24f)
+            background = GradientDrawable().apply {
+                setColor(glassFill); setStroke(dp(1), Color.parseColor("#80B56CFF")); cornerRadius = dp(24).toFloat()
+            }
             setPadding(dp(16), dp(12), dp(16), dp(12))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 5
@@ -209,17 +294,176 @@ class MainActivity : Activity() {
             }
         }
         micBtn = roundButton("🎤") { toggleMic() }
-        sendBtn = roundButton("➤") { sendTyped() }
+        sendBtn = roundButton("➤") { sendTyped() }.apply { background = sendCircle() }
         bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(micBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
         bar.addView(sendBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
         root.addView(bar)
+        root.addView(Meander(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(12)).apply {
+            leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(6)
+        })
 
         setContentView(root)
 
         loadHistory()
-        if (history.isEmpty()) note("Good to see you. Type below, or tap the mic to talk.")
+        if (history.isEmpty()) note("Good to see you. Type below, or tap me or the mic to talk.")
+        applyChatHidden()
+        showTab(0)
+        setHoloState("idle")
         if (base.isEmpty()) askForAddress()
+    }
+
+    // ------------------------------------------------------------------ her hologram's states
+
+    /** idle: slow breathing glow; thinking: quick pulse; speaking: brighter, quicker breathing. */
+    private fun setHoloState(state: String) {
+        holoAnim?.cancel()
+        val (low, ms) = when (state) { "thinking" -> 0.55f to 700L; "listening" -> 0.65f to 1200L; "speaking" -> 0.8f to 450L; else -> 0.82f to 2600L }
+        holoAnim = android.animation.ObjectAnimator.ofFloat(holo, "alpha", 1f, low).apply {
+            duration = ms
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    // ------------------------------------------------------------------ tabs
+
+    private fun showTab(i: Int) {
+        tab = i
+        tabViews.forEachIndexed { j, t ->
+            if (j == i) {
+                t.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#C99CFF"), deep)).apply { cornerRadius = dp(14).toFloat() }
+                t.setTextColor(Color.WHITE)
+            } else { t.background = null; t.setTextColor(dim) }
+        }
+        chatPage.visibility = if (i == 0) View.VISIBLE else View.GONE
+        bar.visibility = if (i == 0) View.VISIBLE else View.GONE
+        savesPage.visibility = if (i == 0) View.GONE else View.VISIBLE
+        if (i != 0) { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0); fillSaves() }
+    }
+
+    // ------------------------------------------------------------------ "hide chat" / "show chat"
+
+    // Handled on the phone at once, never sent to her brain (the same words as on the PC).
+    private val chatCmd = Regex("""^\s*(?:hey\s+)?(?:athena[\s,!.]*)?(?:please\s+|can you\s+|could you\s+)?(hide|close|put away|minimi[sz]e|show|open|unhide|restore|bring back|bring)\s+(?:the\s+|my\s+)?(?:chat|conversation|messages)(?:\s+back)?(?:\s+please)?[\s.!?]*$""", RegexOption.IGNORE_CASE)
+
+    private fun chatCommand(t: String): Boolean {
+        val m = chatCmd.find(t) ?: return false
+        chatHidden = m.groupValues[1].lowercase() in setOf("hide", "close", "put away", "minimise", "minimize")
+        prefs.edit().putBoolean("chatHidden", chatHidden).apply()
+        applyChatHidden()
+        android.widget.Toast.makeText(this, if (chatHidden) "Chat hidden · say or type \"show chat\" to bring it back" else "Chat shown", android.widget.Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    private fun applyChatHidden() {
+        scroll.visibility = if (chatHidden) View.GONE else View.VISIBLE
+        (holoBox.layoutParams as LinearLayout.LayoutParams).weight = if (chatHidden) 2f else 0.9f
+        holoBox.requestLayout()
+    }
+
+    // ------------------------------------------------------------------ your saves (To-do, Watch later)
+
+    private val doTitles = linkedMapOf("try" to "TOOLS TO TRY", "learn" to "THINGS TO LEARN", "cook" to "RECIPES TO COOK",
+        "workout" to "WORKOUTS", "visit" to "PLACES TO VISIT", "buy" to "THINGS TO BUY")
+    private var shown = 60
+
+    private fun fillSaves() {
+        val s = saves
+        if (s == null) {
+            savesList.removeAllViews()
+            savesList.addView(small("Getting your saves from the NUC…").apply { setPadding(dp(4), dp(16), dp(4), 0) })
+            io.execute {
+                try {
+                    val (code, bytes) = http("GET", "/v1/saves", null, null, 30_000)
+                    if (code != 200) throw IOException(try { JSONObject(String(bytes)).optString("detail") } catch (_: Exception) { "error $code" })
+                    val j = JSONObject(String(bytes))
+                    ui.post { saves = j; shown = 60; if (tab != 0) fillSaves() }
+                } catch (e: Exception) {
+                    ui.post {
+                        savesList.removeAllViews()
+                        savesList.addView(small("Couldn't get your saves: ${e.message}. Is Tailscale on?").apply { setPadding(dp(4), dp(16), dp(4), 0) })
+                        savesList.addView(chipButton("Try again") { fillSaves() })
+                    }
+                }
+            }
+            return
+        }
+        savesList.removeAllViews()
+        val items = s.optJSONArray(if (tab == 1) "todo" else "watch") ?: JSONArray()
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(small(if (tab == 1) "${items.length()} saves you meant to act on · newest first" else "${items.length()} videos you saved to watch · newest first"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(chipButton("Refresh") { saves = null; fillSaves() })
+        savesList.addView(head, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        if (items.length() == 0) {
+            savesList.addView(small(if (tab == 1) "Nothing here yet. On the NUC: athena saves digest" else "Nothing saved to watch."))
+            return
+        }
+        // To-do is grouped by what to do; Watch later is one list.
+        val groups = if (tab == 1) doTitles.keys.toList() else listOf("watch")
+        var count = 0
+        for (g in groups) {
+            val rows = (0 until items.length()).map { items.getJSONObject(it) }.filter { tab != 1 || it.optString("do") == g }
+            if (rows.isEmpty()) continue
+            if (tab == 1) savesList.addView(TextView(this).apply {
+                text = "${doTitles[g]} · ${rows.size}"
+                setTextColor(lilac)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                letterSpacing = 0.2f
+                setPadding(dp(4), dp(12), dp(4), dp(6))
+            })
+            for (r in rows) {
+                if (count >= shown) break
+                savesList.addView(saveRow(r), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+                count++
+            }
+            if (count >= shown) break
+        }
+        if (count < items.length()) savesList.addView(chipButton("Show more (${items.length() - count} left)") { shown += 100; fillSaves() })
+    }
+
+    private fun saveRow(r: JSONObject): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = glass(16f)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        addView(TextView(this@MainActivity).apply {
+            text = r.optString("summary").replaceFirstChar { it.uppercase() }
+            setTextColor(ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        })
+        val saved = r.optString("saved").let { d ->
+            try { java.time.LocalDate.parse(d).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) } catch (_: Exception) { d }
+        }
+        addView(small("@${r.optString("by")} · saved $saved · ${r.optString("topic").replace('_', ' ')}").apply { setPadding(0, dp(3), 0, 0) })
+        val link = r.optString("link")
+        setOnClickListener {
+            if (link.startsWith("https://")) try {
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)))
+            } catch (_: Exception) { android.widget.Toast.makeText(this@MainActivity, "No app here opens that link.", android.widget.Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    // ------------------------------------------------------------------ the gold Greek key
+
+    private inner class Meander : View(this@MainActivity) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = gold; alpha = 130; style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
+        }
+        override fun onDraw(c: android.graphics.Canvas) {
+            val h = height.toFloat(); val u = h / 14f; val w = 30 * u
+            var x = 0f
+            val p = android.graphics.Path()
+            p.moveTo(0f, 13 * u); p.lineTo(width.toFloat(), 13 * u)
+            while (x < width) {
+                p.moveTo(x + 22 * u, 13 * u); p.lineTo(x + 22 * u, u); p.lineTo(x + 6 * u, u)
+                p.lineTo(x + 6 * u, 9 * u); p.lineTo(x + 14 * u, 9 * u); p.lineTo(x + 14 * u, 5 * u)
+                x += w
+            }
+            c.drawPath(p, paint)
+        }
     }
 
     override fun onResume() { super.onResume(); inFront = true; ui.post(poll); resumePending(); resumeSpeech() }
@@ -244,7 +488,13 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setLineSpacing(0f, 1.15f)
             setTextIsSelectable(true)
-            background = pill(if (mine) Color.parseColor("#2C1D4D") else panel, if (mine) violet else line, 16f)
+            background = if (mine) GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#73B56CFF"), Color.parseColor("#595A2FC4"))).apply {
+                cornerRadii = floatArrayOf(18f, 18f, 18f, 18f, 6f, 6f, 18f, 18f).map { it * resources.displayMetrics.density }.toFloatArray()
+                setStroke(dp(1), Color.parseColor("#73B56CFF"))
+            } else GradientDrawable().apply {
+                setColor(glassFill); setStroke(dp(1), glassLine)
+                cornerRadii = floatArrayOf(18f, 18f, 18f, 18f, 18f, 18f, 6f, 6f).map { it * resources.displayMetrics.density }.toFloatArray()
+            }
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         box.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -286,6 +536,7 @@ class MainActivity : Activity() {
     }
 
     private fun ask(t: String) {
+        if (chatCommand(t)) return
         if (base.isEmpty()) { askForAddress(); return }
         busy = true
         setBusy(true)
@@ -294,6 +545,7 @@ class MainActivity : Activity() {
         bubble(t, mine = true)
         history.add(JSONObject().put("role", "user").put("content", t))
         saveHistory()
+        setHoloState("thinking")
         val waiting = bubble(if (powerMode == false) "Thinking… (on the NUC's brain, the PC is off: this can take a minute)" else "Thinking…", mine = false)
         waiting.setTextColor(dim)
 
@@ -336,6 +588,8 @@ class MainActivity : Activity() {
     private fun show(waiting: TextView, reply: String, meta: String) {
         (waiting.parent as? View)?.let { transcript.removeView(it) }
         bubble(reply, mine = false, meta = meta)
+        if (chatHidden) android.widget.Toast.makeText(this, reply.take(160), android.widget.Toast.LENGTH_LONG).show()
+        setHoloState("idle")
         busy = false
         setBusy(false)
         checkServer()
@@ -518,6 +772,7 @@ class MainActivity : Activity() {
                 setOnCompletionListener { stopSpeaking(); f.delete() }
                 prepare(); start()
             }
+            setHoloState("speaking")
         } catch (_: Exception) { stopSpeaking() }
     }
 
@@ -537,6 +792,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopSpeaking() {
+        if (player != null && ::holo.isInitialized && !busy) setHoloState("idle")
         player?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
         player = null
     }
@@ -566,6 +822,7 @@ class MainActivity : Activity() {
             recording = f
             micBtn.text = "■"
             micBtn.background = circle(red)
+            setHoloState("listening")
             note("Listening… tap ■ when you're done.")
         } catch (e: Exception) {
             recorder?.release(); recorder = null
@@ -582,7 +839,8 @@ class MainActivity : Activity() {
         val r = recorder ?: return
         recorder = null
         micBtn.text = "🎤"
-        micBtn.background = circle(panel, line)
+        micBtn.background = circle(glassFill, glassLine)
+        setHoloState("idle")
         try { r.stop() } catch (_: Exception) { r.release(); note("That was too short. Tap the mic and speak."); return }
         r.release()
         val f = recording ?: return
@@ -763,6 +1021,18 @@ class MainActivity : Activity() {
         cornerRadius = radiusDp * resources.displayMetrics.density
     }
 
+    /** Frosted glass: a faint white fill with a fine light edge. */
+    private fun glass(radiusDp: Float = 999f) = GradientDrawable().apply {
+        setColor(glassFill)
+        setStroke(dp(1), glassLine)
+        cornerRadius = radiusDp * resources.displayMetrics.density
+    }
+
+    private fun sendCircle() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(lilac, deep)).apply {
+        shape = GradientDrawable.OVAL
+        setStroke(dp(1), Color.parseColor("#4DFFFFFF"))
+    }
+
     private fun circle(fill: Int, stroke: Int? = null) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(fill)
@@ -774,7 +1044,7 @@ class MainActivity : Activity() {
         isAllCaps = false
         setTextColor(ink)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        background = pill(panel, line)
+        background = glass()
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
         setPadding(dp(12), dp(6), dp(12), dp(6))
         stateListAnimator = null
@@ -785,7 +1055,7 @@ class MainActivity : Activity() {
         text = label
         setTextColor(ink)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        background = circle(panel, line)
+        background = circle(glassFill, glassLine)
         setPadding(0, 0, 0, 0)
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
         stateListAnimator = null

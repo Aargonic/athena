@@ -16,6 +16,8 @@ gateway then:
   - lists and downloads the files Athena made (Word/Excel/PowerPoint in Documents\\Athena on the
     PC): GET /v1/files and GET /v1/files/<name>, fetched from her hands on the PC with a signed
     request (the same key and signing as her own pc_control calls);
+  - lists your sorted Instagram saves for the app's To-do and Watch later tabs: GET /v1/saves
+    (read from the NUC's own files, athena_saves_digest.py);
   - logs every call (time, path, status, seconds; never message text or file names) to logs/phone.log.
 Nothing else on her server is reachable this way. To cut off a lost phone, remove it from your
 Tailscale admin page (login.tailscale.com/admin/machines).
@@ -181,6 +183,8 @@ class Gateway(BaseHTTPRequestHandler):
             elif method == "GET" and (path == "/v1/files" or path.startswith("/v1/files/")):
                 status = self._files(path)
                 path = "/v1/files" if path == "/v1/files" else "/v1/files/<file>"  # no file names in the log
+            elif method == "GET" and path == "/v1/saves":
+                status = self._saves()
             elif method == "GET" and path == "/brain/athena/brain":
                 status = self._forward(ROUTER_STATUS, "GET", "/athena/brain", None, {}, timeout=5)
             elif (method, path) in CALLS:
@@ -218,6 +222,26 @@ class Gateway(BaseHTTPRequestHandler):
         finally:
             log(json.dumps({"at": round(t0, 3), "who": who.split("@")[0], "via": "app" if (self.headers.get("User-Agent") or "").startswith("Dalvik/") else "web", "method": method, "path": path,
                             "status": status, "seconds": round(time.time() - t0, 3)}))
+
+    def _saves(self) -> int:
+        """The app's To-do and Watch later tabs: your sorted Instagram saves (athena_saves_digest.py),
+        read from the NUC's own files. Read-only; nothing is sent anywhere else."""
+        try:
+            import athena_saves_digest as d
+            state = json.loads(d.STATE.read_text(encoding="utf-8")) if d.STATE.exists() else {}
+            out: dict = {"todo": [], "watch": []}
+            for p in sorted(d.parse_notes(), key=lambda p: p["date"], reverse=True):
+                s = state.get(p["id"])
+                if not s or s["do"] == "none":
+                    continue
+                item = {"do": s["do"], "topic": s["topic"], "summary": s["summary"] or p["head"][:80],
+                        "by": p["user"], "saved": p["date"].isoformat(), "link": p.get("link", "")}
+                out["watch" if s["do"] == "watch" else "todo"].append(item)
+            self._send(200, json.dumps(out, ensure_ascii=False).encode(), "application/json")
+            return 200
+        except (OSError, ValueError) as e:
+            self._send(502, json.dumps({"detail": f"Couldn't read the saves ({type(e).__name__})."}).encode(), "application/json")
+            return 502
 
     def _files(self, path: str) -> int:
         """The phone app's Files list and downloads. The files stay on the PC; if it's off, say so."""

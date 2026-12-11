@@ -14,7 +14,7 @@ trading" and get the post, who posted it, when you saved it and the link.
   **Format: JSON**, **Date range: All time**, media quality low. It arrives as a zip (by email
   link), usually within a day.
 - Its `saved_posts.json` lists, for each save: the **account**, the **link** and **when you saved
-  it**; `saved_collections.json` adds your collection names. **It does not include the captions.**
+  it**; `saved_collections.json` adds your collection names. (Update, Dec 2026: it now includes the caption, title, hashtags and owner too.)
 - Never a mass-download or scraping script: the post itself warned that platforms add limits
   when they see mass downloads, and your rule is Instagram read-only.
 
@@ -22,8 +22,8 @@ trading" and get the post, who posted it, when you saved it and the link.
 | # | Who | What |
 |---|---|---|
 | 1 | you | Request the export (above), download the zip, tell me where it is. |
-| 2 | me | `athena_saves.py` reads the zip **without unpacking media**, and writes one Markdown note per month (`Saved 2026-11.md`): account, link, date saved, collection. |
-| 3 | me, read-only, slow | **Captions**: open each saved post in the built-in browser you're signed into and copy only its caption and hashtags into the note. At most ~100 a day, a few seconds apart, reading only; never likes, follows, comments or DMs. Posts that are gone are marked "no longer available". Optional: skip this and keep links only. |
+| 2 | me | **Done 11 Dec 2026.** `athena_saves.py` reads only `saved_posts.json` and `saved_collections.json` from the zip (never messages, contacts, logins or media) and writes one note per month (`Saved 2026-11.md`): account, link, date saved, collection, the first ~300 characters of the caption and up to 10 hashtags. 1,661 saves → 13 notes (Dec 2025–Dec 2026). |
+| 3 | — | **Not needed:** the Dec 2026 export includes captions (1,646 of 1,661). Captions are cut to ~300 characters because a library search hands them to her brain: full captions made one question take 4–5 minutes on the NUC's brain. |
 | 4 | Athena, on the NUC | A one-line "what it's about" per post, written by her local brain (nothing goes to a cloud AI). Posts already checked in `REPO-VETTING.md` get a link to that verdict. |
 | 5 | me | The notes go in the NUC's library folder (`~/AthenaFiles/Instagram saves/`), which Athena searches, and **not** in OneDrive, so your saves don't sync to Microsoft. `athena library` indexes them. |
 | 6 | you + me | Test: 5 questions ("the post about local PDF tools", "posts I saved in November about trading"...). Pass = right post in the top 3 for 5/5. |

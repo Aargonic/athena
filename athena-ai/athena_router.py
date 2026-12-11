@@ -9,6 +9,12 @@ checks whether the gaming PC's brain is reachable over the direct cable:
 So "power mode" switches on and off by itself, even in the middle of a session.
 If the PC drops out during a request, that request is retried on the NUC.
 
+If the PC is on but its brain (Ollama) isn't running, the router asks Athena's hands on the PC
+to start it (a signed "brain_on"; the PC won't start it during a game or if BRAIN_STAYS_OFF
+exists) and waits up to "wake_wait" seconds (20) for it, so a chat that needs her lands on the
+fast brain instead of the slow one. It asks at most once every 90 s, and leaves it 10 minutes
+after the PC says no.
+
 Settings come from router.json next to this script (written by nuc-setup.ps1):
   {"listen_port": 11435, "local": "http://127.0.0.1:11434",
    "pc": "http://192.168.50.1:11434", "pc_model": "qwen3.5:35b-a3b"}
@@ -20,7 +26,10 @@ Run:  python athena_router.py            (normally started by `athena standby`)
 from __future__ import annotations
 
 import hashlib
+import hmac
 import http.client
+import secrets
+import socket
 import json
 import os
 import re
@@ -38,6 +47,8 @@ DEFAULTS = {
     "local": "http://127.0.0.1:11434",
     "pc": "http://192.168.50.1:11434",
     "pc_model": "qwen3.5:35b-a3b",
+    "hands": "192.168.50.1:8765",   # Athena's hands on the PC (start the brain when needed)
+    "wake_wait": 20,                # seconds to wait for the PC's brain after asking for it
 }
 CHECK_EVERY = 10  # seconds between checks of whether the PC is on
 HOP_HEADERS = {"host", "content-length", "connection", "transfer-encoding", "keep-alive"}
@@ -98,6 +109,58 @@ class PcWatch:
 
 
 WATCH = PcWatch()
+
+HANDS_TOKEN = Path.home() / ".config" / "athena" / "hands.token"
+_wake_lock = threading.Lock()
+_wake_next = 0.0   # don't ask the PC again before this time
+
+
+def _hands_brain_on() -> str:
+    """Signed request to Athena's hands on the PC (same scheme as athena_phone.hands)."""
+    token = HANDS_TOKEN.read_text(encoding="utf-8").strip()
+    body = json.dumps({"action": "brain_on", "params": {}, "user_words": "", "reason": "brain router"}).encode()
+    ts, nonce = str(int(time.time())), secrets.token_hex(16)
+    sig = hmac.new(token.encode(), f"{ts}\n{nonce}\n".encode() + body, hashlib.sha256).hexdigest()
+    host, port = CFG["hands"].rsplit(":", 1)
+    c = http.client.HTTPConnection(host, int(port), timeout=30)
+    try:
+        c.request("POST", "/act", body=body, headers={"Content-Type": "application/json", "X-Athena-Time": ts,
+                                                      "X-Athena-Nonce": nonce, "X-Athena-Sig": sig})
+        r = c.getresponse()
+        return json.loads(r.read()).get("result", "") if r.status == 200 else f"PC answered {r.status}"
+    finally:
+        c.close()
+
+
+def wake_pc_brain() -> bool:
+    """The PC is on but its brain isn't: ask for it and wait briefly. True if it's now up."""
+    global _wake_next
+    if not HANDS_TOKEN.exists():
+        return False
+    with _wake_lock:   # one request asks; others arriving meanwhile wait for its answer
+        if time.time() < _wake_next:
+            return WATCH.pc_up()
+        _wake_next = time.time() + 90
+        host, port = CFG["hands"].rsplit(":", 1)
+        try:
+            socket.create_connection((host, int(port)), timeout=1).close()
+        except OSError:
+            return False   # the PC is off or asleep (waking it is the user's call)
+        try:
+            said = _hands_brain_on()
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            print(f"[router] couldn't ask the PC for its brain: {e}", flush=True)
+            return False
+        print(f"[router] asked the PC for its brain: {said}", flush=True)
+        if not said.startswith("Done"):
+            _wake_next = time.time() + 600   # a game is running or it's set to stay off
+            return False
+        for _ in range(int(CFG.get("wake_wait", 20))):
+            if PcWatch.check_now():
+                WATCH._set(True)
+                return True
+            time.sleep(1)
+        return False
 
 
 LAST_REPLY: dict = {}
@@ -306,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         local = json.dumps(local_body(data)).encode() if data is not None else body
         attempts = []
-        if is_chat and WATCH.pc_up():
+        if is_chat and (WATCH.pc_up() or wake_pc_brain()):
             pc_body = body
             if data is not None:
                 pc_body = json.dumps({**data, "model": CFG["pc_model"]}).encode()

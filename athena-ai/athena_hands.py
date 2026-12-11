@@ -61,6 +61,8 @@ POPUP_ARM_MS = 1500      # buttons stay disabled this long, so a stray Enter/cli
 LOOK = {"system_info", "installed_apps", "processes", "startup_items", "updates", "list_apps", "list_folder",
         "capabilities", "check", "made_files", "fetch_made_file"}
 EVERYDAY = {"open_app", "close_app", "media", "lock", "open_folder", "make_file"}
+# Asked for by the NUC's brain router, not by a conversation: no input, no pop-up (see brain_on).
+SYSTEM = {"brain_on"}
 CHANGE = {"open_url", "kill_app", "sleep", "restart", "shutdown", "run_script", "install", "upgrade", "uninstall"}
 
 
@@ -1037,6 +1039,49 @@ def outcome(action: str, text: str) -> dict:
     return {"status": "done", **({"verified": checks} if checks else {})}
 
 
+# ------------------------------------------------------------------ system (the brain router)
+OLLAMA_APP = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
+BRAIN_OFF_FILE = HOME / "BRAIN_STAYS_OFF"   # create this file to keep the PC's brain off
+# Always-on Steam tools that aren't games (Wallpaper Engine runs all the time).
+NOT_GAMES = re.compile(r"\\steamapps\\common\\(?:wallpaper_engine|Steamworks Shared|SteamVR)\\", re.IGNORECASE)
+GAME_PATHS = re.compile(r"\\steamapps\\common\\|\\Epic Games\\(?!Launcher\\)", re.IGNORECASE)
+
+
+def _brain_running() -> bool:
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", 11434), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _game_running() -> str:
+    out = ps("Get-Process | Where-Object { $_.Path } | ForEach-Object { $_.Path }", timeout=20)
+    for line in out.splitlines():
+        if GAME_PATHS.search(line) and not NOT_GAMES.search(line):
+            return Path(line.strip()).stem
+    return ""
+
+
+def brain_on(_: dict) -> str:
+    """Start Ollama (the PC's brain) when Athena needs it. Takes no input: it only ever starts
+    the fixed program in Ollama's install folder. It won't start it while a Steam or Epic game
+    is running (the model would take the graphics card mid-game), or if BRAIN_STAYS_OFF exists.
+    Ollama frees the graphics card again after 30 minutes unused (OLLAMA_KEEP_ALIVE)."""
+    if BRAIN_OFF_FILE.exists():
+        return "Not started: the PC's brain is set to stay off (BRAIN_STAYS_OFF)."
+    if _brain_running():
+        return "Done: the PC's brain is already on."
+    if game := _game_running():
+        return f"Not started: a game is running ({game})."
+    if not OLLAMA_APP.exists():
+        return "Error: Ollama isn't installed where expected."
+    subprocess.Popen([str(OLLAMA_APP)], cwd=str(OLLAMA_APP.parent), creationflags=NO_WINDOW,
+                     close_fds=True)
+    return "Done: starting the PC's brain."
+
+
 # ------------------------------------------------------------------ dispatch
 LOOK_FUNCS = {"system_info": system_info, "installed_apps": installed_apps, "processes": processes,
               "startup_items": startup_items, "updates": updates, "list_apps": list_apps,
@@ -1063,8 +1108,10 @@ def act(req: dict) -> str:
         return "Too many actions in the last 5 minutes; slow down and check with the user."
     if action in LOOK:
         return LOOK_FUNCS[action](params)
+    if action == "brain_on":
+        return brain_on({})
     if action not in EVERYDAY and action not in CHANGE:
-        return f"Unknown action '{action}'. Allowed: {', '.join(sorted(LOOK | EVERYDAY | CHANGE))}."
+        return f"Unknown action '{action}'. Allowed: {', '.join(sorted(LOOK | EVERYDAY | CHANGE | SYSTEM))}."
     if why := injection_reason(user_words, reason):
         return why
     if action in EVERYDAY:

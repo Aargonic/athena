@@ -76,7 +76,9 @@ def main() -> None:
     if not LIST_FILE.exists():
         sys.exit(f"No {LIST_FILE.name} found next to this script.")
     roots, skips = read_list()
-    cfg = ChunkConfig(chunk_size=512, chunk_overlap=64)
+    # Small passages (~160 words): a search hands her only the posts or paragraphs that match,
+    # not 500-word blocks. With 512, one saved-posts question took 8 minutes on the NUC's brain.
+    cfg = ChunkConfig(chunk_size=160, chunk_overlap=20)
     t0 = time.time()
     by_source: dict[str, list] = {}
     for root in roots:

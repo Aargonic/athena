@@ -48,3 +48,12 @@ soul_max_chars = 8000
 # MEMORY.md is rewritten nightly by athena_memory.py and kept under ~5,000 characters;
 # the default limit (2,500) would cut its middle out.
 memory_max_chars = 6000
+
+[memory]
+# Every message gets a quick library lookup (context_from_memory). Keep it small and relevant:
+# at most 3 passages, ~450 words, and only real matches (search score 7+; small talk like
+# "what's the weather" scores ~6). Before this (5 passages, no cut-off) a question could carry
+# thousands of words of saved posts, which takes minutes on the NUC's brain.
+context_top_k = 3
+context_min_score = 7.0
+context_max_tokens = 450

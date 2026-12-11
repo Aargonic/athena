@@ -1,4 +1,4 @@
-# Outstanding tasks (as of 8 Dec 2026)
+# Outstanding tasks (as of 11 Dec 2026)
 
 Step-by-step for 1–10: STEP-BY-STEP-1-10.md. Gathered from JARVIS-PLAN.md, SPEED-PLAN.md, PHONE-ACCESS.md, MEMORY-TRIAL.md,
 CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git history.
@@ -6,7 +6,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 ## Running now
 | # | Task | Who | When |
 |---|---|---|---|
-| 1 | **Memory trial**: night 1 done (Hindsight 38/40). **Night 2 rescheduled for 10 Dec 01:00-06:00 SAST** (was lost: the NUC was off 4 Dec 12:59 – 6 Dec 10:56 UTC. ); runs the Markdown file and whole-history | me | check results 10 Dec |
+| 1 | ~~**Memory trial**~~ **Done 10 Dec** (Markdown file won: as accurate as Hindsight, 18x faster). Was: night 1 done (Hindsight 38/40). **Night 2 rescheduled for 10 Dec 01:00-06:00 SAST** (was lost: the NUC was off 4 Dec 12:59 – 6 Dec 10:56 UTC. ); runs the Markdown file and whole-history | me | check results 10 Dec |
 | 2 | **Usage-tracking week**: use Athena normally, from the PC and the phone app | you | 2–9 Dec; report runs 9 Dec 09:00 (needs the Claude app open) |
 
 ## Needs you (each is short)
@@ -16,18 +16,18 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 4 | **Confirm the speed targets** | Week 2 is judged against them | SPEED-PLAN.md, "Targets" |
 | 5 | **NUC RAM speed check** | The 9b came in under prediction | `sudo dmidecode -t memory \| grep -i speed` on the NUC |
 | 6 | **Turn on the PC's clock sync** | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
-| 7 | **Lost-phone drill**, once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
+| 7 | ~~**Lost-phone drill**~~ **Done by you 11 Dec.** Was: once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
 | 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
 | 9 | ~~NUC BIOS: After Power Failure → Power On, then a pulled-plug test~~ **Done 8 Dec**: plug pulled 15:30 UTC, the NUC powered on by itself at 15:30:58, and the brain and all services were back by 15:31:23 | — | — |
 | 10 | **Owed live tests (A)**: install via Athena with restore point, kill switch, hands suite from an Administrator window | Evidence still missing | ~20 min together |
-| 11 | **Game test (E)**: ask Athena things while a game runs | The 35b slows badly under a game | any evening |
+| 11 | ~~**Game test (E)**~~ **Done by you 11 Dec** (the PC's brain was already running, so the new no-start-during-a-game rule wasn't exercised). Was: ask Athena things while a game runs | The 35b slows badly under a game | any evening |
 | 12 | **Microphone test** | Step 2 needs it | when the RØDE arrives |
 
 ## Me, after the tracking week (from 10 Dec)
 | # | Task | Depends on |
 |---|---|---|
 | 13 | **Speed, week 2**: one change at a time (keep the PC brain loaded, fewer brain calls per PC action, a PowerShell that stays open, shorter instructions), eval ≥95% | baseline report (9 Dec), your targets (#4) |
-| 14 | **Step 4, memory**: build Athena's memory on whichever wins the trial; facts/events/preferences with sources, view/delete in the app | trial results (#1) |
+| 14 | **Step 4, memory**: **built 10 Dec** (athena_memory.py folds each day's chats into MEMORY.md at 03:30, backups and undo). Left: facts/events/preferences with sources, view/delete in the app | — |
 | 15 | **Re-run the wish diary week** with capture from the phone app (a wish button), since week 1 had too little data | — |
 | 16 | **Uptime Kuma alerts to the phone** (ntfy) | step 3 |
 | 17 | **Step F**: list every outbound flow, then prove it with a packet capture | — |
@@ -50,4 +50,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 31 | ~~Athena makes real files~~ **Done 9 Dec**: `make_file` (Word, Excel, PowerPoint into Documents\Athena, which syncs to OneDrive). Tested end to end through the phone route: Excel tracker with COUNTIF summary (19 s), Word guide (24 s), 5-slide deck (16 s). Phone download added (app 1.2: Files button and download buttons under replies; tested on the NUC). Proven on the phone 9 Dec (Files list, and a file she made by voice downloaded 4 s later). Next: pictures (local image model) | — |
 | 32 | **Voice on the NUC** (athena_listen.py, athena-listen service): **working 9 Dec**. "Athena, switch on the PC" said in the room woke the PC within ~5 s while it was off. Wake word = speech that starts with "Athena" (written down by faster-whisper base, ~0.75 s). **Knows your voice (9 Dec):** athena_voice.py enrol = 12 sentences -> voiceprint (numbers only, no audio kept); you 0.66-0.85 vs Athena's voice <=0.06, accept from 0.45; other voices ignored and logged "unknown_voice". Calibration: mic gain 24 -> 32 dB (listen.json mic_gain), 87/93 words right with whisper base. **Room replies on the monitor (9 Dec, proven):** athena_speaker.pyw (PC logon) plays her voice on the default speakers while the PC is on; "Athena, what time is it in London?" accepted at 0.56, answer text 1.7 s, spoken ~25 s later (Kokoro on the NUC CPU makes the whole reply first: 16 s of speech). HUD mic button uses the NUC's mic (bdc23eb). Voiceprint learns from clear commands; near misses ask again. **Sentence by sentence (c93e0dd):** her voice started 4.5 s after the command (was ~25 s): reply 1.0 s, first sentence made in 3.5 s (it was 12 s long). Left: shorter spoken answers / cut a long first sentence at a comma; live test with another real person/TV; a speaker (then set "out" in ~/.openjarvis/listen.json for spoken replies); measure false wakes over a day with the TV on; a trained "Athena" wake word (openWakeWord) if whisper costs too much CPU or false-wakes | you: speaker |
 | 28 | SQL learning kit | parked by you; needs your work database type and one report's query |
-| 33 | **Saved Instagram posts in Athena's library**, and learning from tutorials safely: plan in docs/PLAN-SAVES-AND-TUTORIALS.md (Instagram's own JSON export → monthly notes on the NUC, captions read slowly read-only; youtube-to-agent: build Athena's own version with yt-dlp + faster-whisper + her brain with no tools, or fence theirs in) | you: request the Instagram export (Saved, JSON) |
+| 33 | ~~Saved Instagram posts~~ **Done 11 Dec**: 1,661 saves in the NUC library (athena_saves.py), sorted by her brain into topics and a to-do note, interests in USER.md from counts (athena saves digest). Left: the 5-question test (you), re-export every month or two. Was: **Saved Instagram posts in Athena's library**, and learning from tutorials safely: plan in docs/PLAN-SAVES-AND-TUTORIALS.md (Instagram's own JSON export → monthly notes on the NUC, captions read slowly read-only; youtube-to-agent: build Athena's own version with yt-dlp + faster-whisper + her brain with no tools, or fence theirs in) | you: request the Instagram export (Saved, JSON) |
+| 34 | **Athena's new look**: the Sentinel hologram, conversation on the left, status cards and "hide chat" / "show chat" are **live on the PC since 10 Dec** (also said in the room); hide/show tried by you 11 Dec. Left: the phone app and the reels graphics in the same style; your own adjustments | you: try it, say what to change |
+| 35 | **The PC's brain starts itself when needed** (11 Dec): the router asks Hands (`brain_on`) and waits up to 20 s; not during a Steam/Epic game; `BRAIN_STAYS_OFF` file in .openjarvis keeps it off. A saved-post question went 491 s -> 9 s. Left: a live game test (#11) | — |
+| 36 | **Library searches trimmed** (11 Dec): 160-word passages; each message's automatic lookup capped at 3 passages / 450 words / score 7. Watch whether she misses library facts she used to find | — |

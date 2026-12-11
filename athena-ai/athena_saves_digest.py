@@ -165,7 +165,8 @@ def write_todo(posts: list[dict], state: dict) -> int:
     groups = collections.defaultdict(list)
     for p in posts:
         s = state.get(p["id"])
-        if s and s["do"] != "none":
+        # "watch" (watch later) is left out: it was half the list and mostly videos simply saved.
+        if s and s["do"] not in ("none", "watch"):
             groups[s["do"]].append((p, s))
     out = ["# Saves to-do", "",
            "The Instagram saves you probably meant to act on, sorted by Athena's own brain.",
@@ -197,7 +198,7 @@ def write_interests(posts: list[dict], state: dict) -> str:
     n_recent, n_older = sum(recent.values()) or 1, sum(older.values()) or 1
     growing = [t for t in TOPICS if t != "other" and recent[t] >= 5 and recent[t] / n_recent > 1.5 * (older[t] + 1) / n_older]
     accounts = collections.Counter(p["user"] for p, _ in sorted_posts if p["user"])
-    dos = collections.Counter(s["do"] for _, s in sorted_posts if s["do"] != "none")
+    dos = collections.Counter(s["do"] for _, s in sorted_posts if s["do"] not in ("none", "watch"))
     top = ", ".join(f"{TOPICS[t]} ({100 * c // total}%)" for t, c in topics.most_common(6))
     lines = [START, "## Interests (from my saved Instagram posts)",
              f"- Updated {dt.date.today():%d %b %Y} from {total} saves; counts only.",

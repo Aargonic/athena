@@ -20,8 +20,8 @@ android {
         applicationId = "ai.athena.phone"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
         buildConfigField("String", "ATHENA_URL", "\"${local.getProperty("athena.url", "")}\"")
     }
     buildFeatures { buildConfig = true }

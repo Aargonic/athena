@@ -140,7 +140,7 @@ function frame() {
   const t = STILL ? 2.0 : clock.getElapsedTime();
   holo.uniforms.uTime.value = t; coneMat.uniforms.uTime.value = t;
   holo.uniforms.uPulse.value = STATE === "speaking" ? 0.5 + 0.5 * Math.sin(t * 9.0) : 0;
-  bust.rotation.y = STILL ? -0.45 : Math.sin(t * 0.25 * speed) * TURN;       // turns gently to look around
+  bust.rotation.y = STILL ? 0 : Math.sin(t * 0.25 * speed) * TURN;       // turns gently to look around
   ring.rotation.z = t * 0.6 * speed; gold.rotation.z = -t * 0.15 * speed;
   ring.material.opacity = STATE === "listening" ? 0.6 + 0.4 * Math.sin(t * 6.0) : 0.9;
   const p = spGeo.attributes.position;

@@ -311,7 +311,7 @@ let holoFrame = null, holoState = "idle";
 function holo(extra) { try { holoFrame?.contentWindow?.postMessage({ ...HOLO, state: holoState, ...extra }, location.origin); } catch (e) {} }
 if (GODDESS) {
   holoFrame = document.createElement("iframe");
-  holoFrame.title = "Athena"; holoFrame.src = "hologram/hologram.html?model=sentinel&rx=0&ry=-30";
+  holoFrame.title = "Athena"; holoFrame.src = "hologram/hologram.html?model=sentinel&rx=0&ry=-8";
   holoFrame.addEventListener("load", () => setTimeout(() => holo(), 200));
   const touch = document.createElement("div"); touch.className = "touch"; touch.title = "Click to talk";
   $("her").append(holoFrame, touch);

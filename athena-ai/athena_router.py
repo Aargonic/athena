@@ -389,11 +389,12 @@ def is_action_request(messages: list) -> bool:
 
 
 def retry_messages(messages: list) -> list:
-    """System prompt plus your recent requests only: her earlier replies are left out, so
-    there's no earlier 'it's open' for her to copy."""
+    """System prompt plus only your latest request: her earlier replies are left out, so
+    there's no earlier 'it's open' for her to copy, and earlier requests too, so she doesn't
+    redo them (a retry once re-ran an old 'install WinDirStat' along with 'open Notepad')."""
     msgs = [m for m in messages if isinstance(m, dict)]
     system = [m for m in msgs if m.get("role") == "system"]
-    users = [dict(m) for m in msgs[-8:] if m.get("role") == "user"][-3:]
+    users = [dict(m) for m in msgs if m.get("role") == "user"][-1:]
     if users:
         users[-1]["content"] = str(users[-1].get("content", "")) + "\n\n" + GUARD_NUDGE
     return system + users

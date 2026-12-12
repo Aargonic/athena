@@ -595,8 +595,29 @@ def _start_menu_apps() -> dict[str, Path]:
     return apps
 
 
+_STORE_CACHE: dict = {"t": 0.0, "apps": {}}
+
+
+def _store_apps() -> dict[str, tuple[str, str]]:
+    """Store apps (Notepad, Calculator, Paint on Windows 11) have no shortcut file, so they come
+    from Get-StartApps: lowercase name -> (name, AppID). Only packaged ids (with '!'). Cached 10 min."""
+    if time.time() - _STORE_CACHE["t"] < 600 and _STORE_CACHE["apps"]:
+        return _STORE_CACHE["apps"]
+    apps: dict[str, tuple[str, str]] = {}
+    out = ps("Get-StartApps | ForEach-Object { \"$($_.Name)`t$($_.AppID)\" }")
+    for line in out.splitlines():
+        name, _, appid = line.partition("\t")
+        name, appid = name.strip(), appid.strip()
+        if name and re.fullmatch(r"[\w.\-]+![\w.\-]+", appid) and \
+                not re.search(r"uninstall|readme|help|documentation|website", name, re.IGNORECASE):
+            apps.setdefault(name.lower(), (name, appid))
+    _STORE_CACHE.update(t=time.time(), apps=apps)
+    return apps
+
+
 def list_apps(_: dict) -> str:
-    return "Apps Athena can open:\n" + "\n".join(sorted(p.stem for p in _start_menu_apps().values()))
+    names = {p.stem for p in _start_menu_apps().values()} | {n for n, _ in _store_apps().values()}
+    return "Apps Athena can open:\n" + "\n".join(sorted(names, key=str.lower))
 
 
 def list_folder(p: dict) -> str:
@@ -654,21 +675,33 @@ def _find_app(name: str) -> Path | None:
     return apps[matches[0]] if matches else None
 
 
+def _find_store_app(name: str) -> tuple[str, str] | None:
+    apps = _store_apps()
+    key = name.lower().strip()
+    if key in apps:
+        return apps[key]
+    matches = sorted((k for k in apps if key in k), key=len)
+    return apps[matches[0]] if matches else None
+
+
 def open_app(p: dict) -> str:
-    lnk = _find_app(str(p.get("name", "")))
-    if not lnk:
+    name = str(p.get("name", ""))
+    lnk = _find_app(name)
+    store = None if lnk else _find_store_app(name)
+    if not lnk and not store:
         return f"No app called '{p.get('name')}' in the Start menu. Use list_apps to see what's there."
+    label = lnk.stem if lnk else store[0]
     before = _windows()
-    os.startfile(str(lnk))
+    os.startfile(str(lnk) if lnk else "shell:AppsFolder\\" + store[1])
     for _ in range(16):  # up to ~8 s for a new window to appear
         time.sleep(0.5)
         if _windows() - before:
-            _note(f"a new window opened for {lnk.stem}", True)
+            _note(f"a new window opened for {label}", True)
             break
     else:
-        _note(f"a new window opened for {lnk.stem}", False,
+        _note(f"a new window opened for {label}", False,
               "no new window within 8 s (it may already have been open, or still be starting)")
-    return f"Opened {lnk.stem}."
+    return f"Opened {label}."
 
 
 def _process_name(name: str) -> str:

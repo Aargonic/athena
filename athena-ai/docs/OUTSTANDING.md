@@ -13,7 +13,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | # | Task | Why | How |
 |---|---|---|---|
 | 3 | ~~**D.O.C.P. on**~~ **Done 12 Dec**: both sticks run at 3200 (were 2133). Was: in the PC's BIOS | PC RAM runs at 2133 instead of 3200; free speed (~51 → ~60 words/s) | BIOS: Ai Tweaker → Ai Overclock Tuner → D.O.C.P. **After 9 Dec**, so the week's numbers stay clean |
-| 4 | **Confirm the speed targets** | Week 2 is judged against them | SPEED-PLAN.md, "Targets" |
+| 4 | ~~**Confirm the speed targets**~~ **Done 12 Dec**: confirmed as written in SPEED-PLAN.md (chat p95 ≤ 3 s, PC action ≤ 8 s, PC off ≤ 30 s, one load a day, eval ≥ 95%) | — | — |
 | 5 | ~~**NUC RAM speed check**~~ **Done 12 Dec**: 2 x 32 GB at 3200 MT/s, so RAM speed isn't why the 9b came in under prediction. Was: | The 9b came in under prediction | `sudo dmidecode -t memory \| grep -i speed` on the NUC |
 | 6 | ~~**Turn on the PC's clock sync**~~ **Done 12 Dec** (Set time automatically + Sync now; PC within 0.03 s of the NUC). Was: | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
 | 7 | ~~**Lost-phone drill**~~ **Done by you 11 Dec.** Was: once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |

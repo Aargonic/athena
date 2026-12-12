@@ -58,6 +58,41 @@ RAM the card ran out of room for the 16k context and slowed sharply. Ollama alre
 model well. Also note Ollama itself measured 45.2 on 25 Nov and 51.1 today: single runs vary,
 which is why week 2 alternates A/B runs.
 
+## Week 1 baseline (2-9 Dec)
+From `bench/usage_baseline.py --since 2026-12-02 --until 2026-12-09` (run 9 Dec by the scheduled
+task; full output in `bench/results/usage_baseline.md`). My test runs are left out (2 requests on
+8 Dec, inside the marked test windows).
+
+| kind | brain | n | p50 s | p95 s | max s | cold loads* | brain calls (median) |
+|---|---|---|---|---|---|---|---|
+| chat | PC | 6 | 6.6 | 90.5 | 90.5 | 0* | 2 |
+| tool (web_search) | PC | 2 | 68.6 | 68.6 | 68.6 | 0* | 4 |
+
+- **8 real requests in 7 days (1.1 a day), all from the phone**, in two bursts: 2 on Wed 2 Dec
+  around 17:00 and 6 on Sun 6 Dec around 13:00. Not the 18:00–21:00 evenings week 0 suggested.
+- **No PC actions, nothing on the NUC's brain.** All 8 went to the PC's brain.
+- With n = 2 and n = 6, "p95" is just the slowest request. The 6-chat row is only a rough guide.
+
+\* **The cold-load count can't be trusted for this week.** Ollama on the PC keeps only its last 6
+log files (a new one each restart), and those now start on 4 Dec at 13:47 and have a gap from
+4 Dec 15:00 to 7 Dec 12:57. So no log covers either burst, and the script couldn't see reloads.
+The timings look like reloads all the same: **the first message of each burst was slow (90.5 s,
+31.3 s), and the next chats in the same burst took 1.2–6.6 s.**
+
+**Where your waiting time went** (count × seconds, 266.8 s in all):
+
+| rank | what | requests | total wait | share | candidates that address it |
+|---|---|---|---|---|---|
+| 1 | **Web search requests** (4 brain calls + the search itself), 58.8 and 68.6 s, both while the brain was already warm | 2 | 127.4 s | 48% | #3 fewer brain calls; #5 shorter instructions (read again on every call). **New:** time the search step on its own, since it may be most of the 60 s. |
+| 2 | **First message after a quiet spell** (probably a brain reload), 90.5 and 31.3 s | 2 | 121.8 s | 46% | #1 keep the PC's brain loaded; also fix the measurement (keep more Ollama logs, or read the load time some other way) so week 2 can prove it |
+| 3 | **Ordinary warm chats**, 1.2–6.6 s (median about 5 s, target p95 ≤ 3 s) | 4 | 17.6 s | 7% | #2 D.O.C.P. (faster writing); #5 shorter instructions |
+
+**Too few samples to judge:** PC actions (0 real; candidates #3 and #4 still rest on week 0),
+anything on the NUC's brain (0; targets for "PC off" and #6 untested), web search (2), cold loads
+(couldn't be seen), and plain chat (6, just enough to show the pattern). Against the draft targets:
+plain chat p95 ≤ 3 s is **missed** (90.5 s, though only 2 of 6 chats went over 7 s). The PC-action,
+PC-off and once-a-day-reload targets **have no data**.
+
 ## Candidates for week 2, ranked by expected effect on the slow tail
 | # | Change | Evidence | Needs you? |
 |---|---|---|---|
@@ -71,7 +106,7 @@ which is why week 2 alternates A/B runs.
 | — | llama.cpp expert offload | tested above: no gain | dropped |
 | — | Draft-model speed-up (2b drafting for the 35b) | not tested; the 35b only works ~3B weights per word already, so the expected gain is small | later, if at all |
 
-## Targets (draft: confirm or change them)
+## Targets (confirmed by you 12 Dec 2026)
 | What you wait for | Target |
 |---|---|
 | Plain chat, PC on | p95 ≤ 3 s |

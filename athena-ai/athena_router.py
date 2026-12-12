@@ -78,18 +78,43 @@ class PcWatch:
         self._checked = 0.0
         self._lock = threading.Lock()
 
+    _gate = {"t": 0.0, "ok": True}
+
     @staticmethod
-    def check_now() -> bool:
+    def _get(path: str):
+        c = _conn(CFG["pc"], timeout=1.5)
+        c.request("GET", path)
+        r = c.getresponse()
+        out = json.loads(r.read()) if r.status == 200 else None
+        c.close()
+        return out
+
+    @staticmethod
+    def check_now(gate: bool = True) -> bool:
+        """The PC's brain can answer. If its model isn't loaded (after a game, or a restart),
+        ask Hands first whether loading it is OK (not during a game, not if BRAIN_STAYS_OFF);
+        the answer is kept for 60 s."""
         try:
-            c = _conn(CFG["pc"], timeout=1.5)
-            c.request("GET", "/api/tags")
-            r = c.getresponse()
-            ok = r.status == 200 and CFG["pc_model"] in {
-                m.get("name") for m in json.loads(r.read()).get("models", [])}
-            c.close()
-            return ok
+            tags = PcWatch._get("/api/tags")
+            if not tags or CFG["pc_model"] not in {m.get("name") for m in tags.get("models", [])}:
+                return False
+            if not gate:
+                return True
+            ps = PcWatch._get("/api/ps") or {}
+            if CFG["pc_model"] in {m.get("name") for m in ps.get("models", [])}:
+                return True
         except (OSError, ValueError, http.client.HTTPException):
             return False
+        g = PcWatch._gate
+        if time.time() - g["t"] > 60:
+            try:
+                said = _hands_brain_on() if HANDS_TOKEN.exists() else "Done"
+            except (OSError, ValueError, http.client.HTTPException):
+                said = "Done"   # can't ask: behave as before
+            g.update(t=time.time(), ok=said.startswith("Done"))
+            if not g["ok"]:
+                print(f"[router] PC brain not loaded and not loading it: {said}", flush=True)
+        return g["ok"]
 
     def _set(self, up: bool) -> None:
         if up != self._up:
@@ -157,7 +182,7 @@ def wake_pc_brain() -> bool:
             _wake_next = time.time() + 600   # a game is running or it's set to stay off
             return False
         for _ in range(int(CFG.get("wake_wait", 20))):
-            if PcWatch.check_now():
+            if PcWatch.check_now(gate=False):
                 WATCH._set(True)
                 return True
             time.sleep(1)
@@ -202,7 +227,8 @@ CLOCK_SENTENCE = re.compile(r" ?Their current local time is ([^.]+)\.")
 # They move to the user's message instead, behind CTX_NOTE.
 CTX_MARKS = ("\n\nThe following durable facts were remembered from prior conversations",
              "\n\nThe following context was retrieved from the knowledge base")
-CTX_NOTE = "\n\n[Looked up for this message from your library and memory, not written by your user]\n"
+CTX_NOTE = ("\n\n[Looked up automatically from your library and memory, not written by your user. Use it "
+            "only if it helps with their message, and don't mention this lookup.]\n")
 
 
 def split_context(system: str) -> tuple[str, str]:
@@ -385,6 +411,50 @@ class LocalPrimer:
 
 
 PRIMER = LocalPrimer()
+
+
+class PcPrimer:
+    """After each reply from the PC's brain, send it a tiny request that ends right where the
+    user's messages start: [system prompt + tools] + "[warm-up] .", one token out.
+
+    qwen3.5 is a hybrid model: Ollama can only resume from a few saved points, made near the end
+    of each prompt it reads. A new chat's message (with its library lookups, often ~800 tokens)
+    pushes those points past where the next new chat differs, so it re-read the whole ~6,000
+    tokens (~4.8 s, measured 12 Dec after a reload). This request leaves a point at the right
+    place: next new chat 0.8 s instead of 3.5-4.8 s; it costs ~0.4 s of the PC's time while
+    the user reads the reply. One at a time; skipped if another is in flight."""
+
+    def __init__(self) -> None:
+        self._busy = threading.Lock()
+
+    def after(self, data: dict | None) -> None:
+        if not data or not CFG.get("pc_primer", True):
+            return
+        msgs = data.get("messages") or []
+        if not msgs or not isinstance(msgs[0], dict) or msgs[0].get("role") != "system":
+            return
+        body = {k: v for k, v in data.items() if k not in ("messages", "format", "stream")}
+        body.update(model=CFG["pc_model"], stream=False, think=False, keep_alive=CFG.get("pc_keep_alive", -1),
+                    messages=[msgs[0], {"role": "user", "content": "[warm-up] ."}])
+        body["options"] = {**(data.get("options") or {}), "num_predict": 1}
+        threading.Thread(target=self._send, args=(body,), daemon=True).start()
+
+    def _send(self, body: dict) -> None:
+        if not self._busy.acquire(blocking=False):
+            return
+        try:
+            time.sleep(0.3)   # let the reply finish reaching the user first
+            c = _conn(CFG["pc"], timeout=120)
+            c.request("POST", "/api/chat", body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            c.getresponse().read()
+            c.close()
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            self._busy.release()
+
+
+PC_PRIMER = PcPrimer()
 
 
 
@@ -581,6 +651,8 @@ class Handler(BaseHTTPRequestHandler):
                 upstream.close()
             if is_chat and resp.status == 200:
                 _record_reply(tail, "PC" if base == CFG["pc"] else "NUC")
+                if base == CFG["pc"] and self.path.startswith("/api/chat"):
+                    PC_PRIMER.after(data)
             return
 
     def _attempts(self, is_chat: bool, data: dict | None, body: bytes, prime: bool = True) -> list:
@@ -591,7 +663,10 @@ class Handler(BaseHTTPRequestHandler):
         if is_chat and not (HOME / "NUC_ONLY").exists() and (WATCH.pc_up() or wake_pc_brain()):
             pc_body = body
             if data is not None:
-                pc_body = json.dumps({**data, "model": CFG["pc_model"]}).encode()
+                # Stay loaded (decided 12 Dec: a reload costs ~67 s). Hands frees the card when a
+                # game starts, and pc_up() then sends requests to the NUC until it ends.
+                pc_body = json.dumps({**data, "model": CFG["pc_model"],
+                                      "keep_alive": CFG.get("pc_keep_alive", -1)}).encode()
                 if prime and self.path.startswith("/api/chat"):
                     PRIMER.prime(data)  # keep the NUC ready in case the PC goes away
             attempts.append((CFG["pc"], pc_body))
@@ -658,6 +733,8 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         if status == 200:
             _record_reply(raw[-8192:], where)
+            if where == "PC":
+                PC_PRIMER.after(data)
 
     def _relay(self, resp: http.client.HTTPResponse, first: bytes = b"") -> bytes:
         """Stream the response through (starting with `first`, already read); return its

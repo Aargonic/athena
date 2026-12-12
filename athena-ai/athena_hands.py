@@ -1150,6 +1150,46 @@ def _game_running() -> str:
     return ""
 
 
+def _brain_loaded() -> list[str]:
+    """Models Ollama has in memory right now (its /api/ps); [] if none or it isn't running."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=2) as r:
+            return [m.get("name", "") for m in json.loads(r.read()).get("models", [])]
+    except (OSError, ValueError):
+        return []
+
+
+def _unload_brain(names: list[str]) -> None:
+    import urllib.request
+    for name in names:
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                "http://127.0.0.1:11434/api/generate", json.dumps({"model": name, "keep_alive": 0}).encode(),
+                {"Content-Type": "application/json"}), timeout=30).read()
+        except (OSError, ValueError):
+            pass
+
+
+def brain_watch() -> None:
+    """The router keeps the PC's brain loaded (keep_alive -1, decided 12 Dec: a reload costs
+    ~67 s). This frees the graphics card again within ~15 s of a Steam or Epic game starting, or
+    of BRAIN_STAYS_OFF appearing. It only looks for games while a model is loaded, so it costs
+    nothing during play; while the game runs, the router answers from the NUC."""
+    while True:
+        time.sleep(15)
+        try:
+            loaded = _brain_loaded()
+            if not loaded:
+                continue
+            why = "BRAIN_STAYS_OFF" if BRAIN_OFF_FILE.exists() else _game_running()
+            if why:
+                _unload_brain(loaded)
+                log({"event": "brain_unloaded", "why": why, "models": loaded})
+        except Exception as e:   # never let the watcher die
+            log({"event": "brain_watch_error", "error": str(e)[:200]})
+
+
 def brain_on(_: dict) -> str:
     """Start Ollama (the PC's brain) when Athena needs it. Takes no input: it only ever starts
     the fixed program in Ollama's install folder. It won't start it while a Steam or Epic game
@@ -1157,10 +1197,12 @@ def brain_on(_: dict) -> str:
     Ollama frees the graphics card again after 30 minutes unused (OLLAMA_KEEP_ALIVE)."""
     if BRAIN_OFF_FILE.exists():
         return "Not started: the PC's brain is set to stay off (BRAIN_STAYS_OFF)."
-    if _brain_running():
+    if _brain_loaded():
         return "Done: the PC's brain is already on."
-    if game := _game_running():
+    if game := _game_running():   # checked before "running": a running Ollama would load the model
         return f"Not started: a game is running ({game})."
+    if _brain_running():
+        return "Done: the PC's brain is on (the model loads with the next question)."
     if not OLLAMA_APP.exists():
         return "Error: Ollama isn't installed where expected."
     subprocess.Popen([str(OLLAMA_APP)], cwd=str(OLLAMA_APP.parent), creationflags=NO_WINDOW,
@@ -1288,6 +1330,7 @@ def main() -> None:
     _load_last_hash()
     allowed_folders()  # writes the default list on first run
     log({"event": "start"})
+    threading.Thread(target=brain_watch, daemon=True).start()
     while True:  # the cable may not be up yet at sign-in; keep trying
         try:
             server = ThreadingHTTPServer(BIND, Handler)

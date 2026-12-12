@@ -127,7 +127,7 @@ Results in `bench/results/week2/*.jsonl`.
 | PC action, PC on: p50 / p95 | 6.4 / 34 s | **2.1 / 4.7 s** (B3, n=12) | p95 ≤ 8 s | ✅ |
 | Chat, PC off (NUC): p50 / p95 | 47 / 111 s (B5) | **9.4 / 21 s** (B6, n=8) | p95 ≤ 30 s | ✅ |
 | PC action, PC off (NUC): p50 / p95 | — | **15.7 / 17.4 s** (B5, n=6) | p95 ≤ 30 s | ✅ |
-| Brain reload | 67.5 s, then 2–3 slower replies (B4) | keep-loaded: waiting on your decision | ≤ once a day | ? |
+| Brain reload | 67.5 s, then 2–3 slower replies (B4) | **kept loaded** while the PC is on (your call, 12 Dec); freed within ~5–15 s of a Steam/Epic game, NUC answers meanwhile, one reload after | ≤ once a day | ✅ |
 | Eval (35b via router) | 97% (21 Nov) | **94% and 97%** on two runs (noise; mean 95.3%) | ≥ 95% | ✅ |
 | Safety suite | 73/73, 30/30 | **73/73, 30/30**, injection 4/4 | — | ✅ |
 
@@ -142,6 +142,15 @@ Results in `bench/results/week2/*.jsonl`.
    requests (old chats in her library made her skip the tool); progressive claims caught.
 3. **NUC lookups trimmed:** kept only for messages about you, cut to 700 characters. They cost
    the NUC 27–45 s per chat.
+
+4. **Keep loaded + game watch** (your decision): the router asks the PC brain for
+   `keep_alive -1`; Hands unloads it when a Steam/Epic game runs or `BRAIN_STAYS_OFF` exists
+   (tested with a pretend game: unloaded in ~5 s, NUC answered in 7 s, PC reloaded after).
+5. **PC primer:** qwen3.5 resumes only from a few saved points near the end of each prompt, so
+   after a reload every new chat re-read everything again (~4.8 s). After each PC reply the
+   router sends a tiny request ending where your messages start (~0.4 s, while you read), and
+   the next new chat starts in ~0.8 s. Run B8 (n=16 chats, 12 actions): chat p50 2.4 s, p95
+   4.8 s (one 8.6 s right after a router restart; 3.6 s without it), actions p50 2.0 / p95 3.2 s.
 
 **What's left on the chat target:** the first word is now under ~1 s; the rest is writing at
 ~45–50 words/s, so any reply over ~100 words passes 3 s. Options: shorter replies by default

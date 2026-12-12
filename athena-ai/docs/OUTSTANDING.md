@@ -26,7 +26,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 ## Me, after the tracking week (from 10 Dec)
 | # | Task | Depends on |
 |---|---|---|
-| 13 | **Speed, week 2**: **run 12 Dec** (SPEED-PLAN.md, Week 2 results): PC actions, PC-off chats and actions meet targets; fresh chat p95 4.8 s vs 3 s. Left: keep the PC brain loaded (your call), and shorter replies or streaming for the chat target | — |
+| 13 | **Speed, week 2**: **run 12 Dec** (SPEED-PLAN.md, Week 2 results): PC actions, PC-off chats and actions meet targets; fresh chat p95 4.8 s vs 3 s. PC brain now kept loaded (freed for games) with a primer. Left: shorter replies or streaming for the chat target | — |
 | 14 | **Step 4, memory**: **built 10 Dec** (athena_memory.py folds each day's chats into MEMORY.md at 03:30, backups and undo). Left: facts/events/preferences with sources, view/delete in the app | — |
 | 15 | **Re-run the wish diary week** with capture from the phone app (a wish button), since week 1 had too little data | — |
 | 16 | **Uptime Kuma alerts to the phone** (ntfy) | step 3 |

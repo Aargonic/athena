@@ -295,10 +295,31 @@ LOCAL_OPTIONS = CFG.get("local_options") or {"num_thread": max(2, (os.cpu_count(
 PRIME_FILE = CONFIG_FILE.with_name("router-prime.json")  # her prompt; private, kept on the NUC only
 
 
+# The NUC reads a prompt ~40x slower than the PC: the library lookups on each chat (700-1,100
+# tokens) took it 27-45 s before the first word (12 Dec), mostly for questions like "capital of
+# Chile" where they're noise. So on the NUC they're kept only for messages about the user, and
+# trimmed. The same rule every time, so earlier messages in a chat stay identical (cache).
+PERSONAL_RE = re.compile(r"\b(?:my|mine|our|me|saved?|saves|notes?|library|remember|remind|told you|last time|"
+                         r"yesterday|earlier|files?|documents?|diary|wish(?:es)?|instagram|chats?)\b", re.IGNORECASE)
+NUC_LOOKUP_CHARS = int(CFG.get("nuc_lookup_chars", 700))
+
+
+def _nuc_lookups(content: str) -> str:
+    if CTX_NOTE not in content:
+        return content
+    words, ctx = content.split(CTX_NOTE, 1)
+    if not PERSONAL_RE.search(words):
+        return words
+    return words + CTX_NOTE + (ctx[:NUC_LOOKUP_CHARS].rstrip() + " [...]" if len(ctx) > NUC_LOOKUP_CHARS else ctx)
+
+
 def local_body(data: dict) -> dict:
     """The request as the NUC's own Ollama should get it (its own settings added)."""
     data = json.loads(json.dumps(data))
     data["options"] = {**(data.get("options") or {}), **LOCAL_OPTIONS}
+    for m in data.get("messages") or []:
+        if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get("content"), str):
+            m["content"] = _nuc_lookups(m["content"])
     return data
 
 
@@ -565,7 +586,9 @@ class Handler(BaseHTTPRequestHandler):
     def _attempts(self, is_chat: bool, data: dict | None, body: bytes, prime: bool = True) -> list:
         local = json.dumps(local_body(data)).encode() if data is not None else body
         attempts = []
-        if is_chat and (WATCH.pc_up() or wake_pc_brain()):
+        # NUC_ONLY in ~/.openjarvis: answer with the NUC's brain only, as if the PC were off
+        # (for timing tests; the PC isn't woken either).
+        if is_chat and not (HOME / "NUC_ONLY").exists() and (WATCH.pc_up() or wake_pc_brain()):
             pc_body = body
             if data is not None:
                 pc_body = json.dumps({**data, "model": CFG["pc_model"]}).encode()

@@ -15,7 +15,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 3 | ~~**D.O.C.P. on**~~ **Done 12 Dec**: both sticks run at 3200 (were 2133). Was: in the PC's BIOS | PC RAM runs at 2133 instead of 3200; free speed (~51 → ~60 words/s) | BIOS: Ai Tweaker → Ai Overclock Tuner → D.O.C.P. **After 9 Dec**, so the week's numbers stay clean |
 | 4 | **Confirm the speed targets** | Week 2 is judged against them | SPEED-PLAN.md, "Targets" |
 | 5 | ~~**NUC RAM speed check**~~ **Done 12 Dec**: 2 x 32 GB at 3200 MT/s, so RAM speed isn't why the 9b came in under prediction. Was: | The 9b came in under prediction | `sudo dmidecode -t memory \| grep -i speed` on the NUC |
-| 6 | **Turn on the PC's clock sync** | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
+| 6 | ~~**Turn on the PC's clock sync**~~ **Done 12 Dec** (Set time automatically + Sync now; PC within 0.03 s of the NUC). Was: | The NUC already syncs (checked 4 Dec); the PC's Windows Time service is off, so the PC drifts | Settings → Time & language → Set time automatically (after 9 Dec) |
 | 7 | ~~**Lost-phone drill**~~ **Done by you 11 Dec.** Was: once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
 | 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
 | 9 | ~~NUC BIOS: After Power Failure → Power On, then a pulled-plug test~~ **Done 8 Dec**: plug pulled 15:30 UTC, the NUC powered on by itself at 15:30:58, and the brain and all services were back by 15:31:23 | — | — |

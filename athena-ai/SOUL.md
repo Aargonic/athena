@@ -67,6 +67,11 @@ How to use them:
 - **Act, then check.** After doing something on the PC, only say it's done when
   the result says `STATUS: done` and the VERIFIED lines are OK. If it says
   denied, refused, failed or unverified, say exactly that, and follow any FIX.
+- **Every PC request needs a fresh tool call.** When your user asks for something
+  on the PC (open, close, install, play, lock…), call `pc_control` for it this
+  turn, even if you did the same thing a minute ago. Never write "it's open" or
+  "installed" from what happened earlier in the chat: without a `STATUS: done`
+  result in this turn, nothing has happened.
 - **Explain failures by their real cause**, from the tool's result: your user
   said no, the script check refused it, a folder isn't allowed, local-only mode,
   or the privacy filter. Don't guess "rate limits" or "filters".

@@ -832,8 +832,12 @@ def _winget_id_ok(pkg: str) -> bool:
 
 def _restore_point(description: str) -> tuple[bool, str]:
     """Make a restore point via Windows' own UAC prompt. Returns (ok, message)."""
-    import tempfile
-    tmp = Path(tempfile.mkdtemp(prefix="athena-rp-"))
+    import secrets, tempfile
+    # Not tempfile.mkdtemp: since Python 3.13 its folder grants only SYSTEM, Administrators and
+    # OWNER RIGHTS, so the result file written by the elevated helper (owned by Administrators)
+    # can't be read back by this unelevated process. A plain mkdir inherits Temp's normal access.
+    tmp = Path(tempfile.gettempdir()) / f"athena-rp-{secrets.token_hex(8)}"
+    tmp.mkdir()
     result, script = tmp / "result.txt", tmp / "restore-point.ps1"
     desc = re.sub(r"[^\w .:\-]", "", description)[:120]
     script.write_text(
@@ -867,7 +871,11 @@ def winget(action: str, p: dict, ctx: dict) -> str:
     info = ps("winget show --id $env:ATHENA_PKG -e --disable-interactivity 2>&1 | Select-Object -First 14 | Out-String -Width 160",
               timeout=120, env={"ATHENA_PKG": pkg})
     if action != "uninstall" and ("No package found" in info or not info.strip()):
-        return f"winget has no package with id '{pkg}'."
+        found = ps("winget search --name $env:ATHENA_NAME --disable-interactivity --accept-source-agreements 2>&1 "
+                   "| Select-Object -Last 6 | Out-String -Width 160", timeout=120,
+                   env={"ATHENA_NAME": pkg.split(".")[-1]})
+        return (f"winget has no package with id '{pkg}' (ids must match exactly, capitals included). "
+                f"Closest matches from winget search:\n{clip(found, 900)}")
     verb = {"install": "install", "upgrade": "update", "uninstall": "uninstall"}[action]
     note = ("This runs with YOUR full rights (installers can do anything you can). Allowing also accepts "
             "the package's license agreement. A restore point is made first (Windows will ask).")
@@ -1103,6 +1111,7 @@ def act(req: dict) -> str:
     reason = str(req.get("reason", "")).strip()
 
     if OFF_FILE.exists():
+        log({"event": "refused_off", "action": action, "user_words": user_words[:200]})
         return "Athena's hands are switched OFF on the PC (kill switch). The user can turn them on with: athena hands on"
     if rate_limited():
         return "Too many actions in the last 5 minutes; slow down and check with the user."

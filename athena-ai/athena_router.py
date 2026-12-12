@@ -51,6 +51,7 @@ DEFAULTS = {
     "wake_wait": 20,                # seconds to wait for the PC's brain after asking for it
 }
 CHECK_EVERY = 10  # seconds between checks of whether the PC is on
+HOME = Path.home() / ".openjarvis"
 HOP_HEADERS = {"host", "content-length", "connection", "transfer-encoding", "keep-alive"}
 
 
@@ -339,6 +340,126 @@ class LocalPrimer:
 PRIMER = LocalPrimer()
 
 
+
+# ---------------------------------------------------------------------------
+# Honesty guard: Athena must not say she did something on the PC unless her hands
+# actually did it in this turn (live test 12 Dec 2026: "Notepad is open" with no tool call).
+# For chats that offer the pc_control tool, the reply is read in full before it is passed
+# on. If it claims a PC action but no pc_control call returned "STATUS: done" since the
+# user's last message, she is sent back once to really call it. If she still claims it,
+# a plain note is added so the user is never misled.
+
+CLAIM_RES = [re.compile(x, re.IGNORECASE) for x in (
+    r"\bI(?:'ve| have|'ll| just)?\s+(?:just\s+)?(?:opened|launched|started|installed|uninstalled|"
+    r"closed|killed|ran|created|deleted|moved|copied|saved|downloaded|updated|upgraded|"
+    r"restarted|locked|paused|played|muted|turned (?:it )?(?:on|off)|switched (?:it )?(?:on|off))\b",
+    r"(?:\s(?:is|are|was|were|has been|have been)|'s|\u2019s|'re)\s+(?:(?:now|already|all|still|just)\s+)*"
+    r"(?:open|opened|up|running|launched|started|installed|uninstalled|closed|updated|upgraded|deleted|"
+    r"created|saved|locked|muted|unmuted|paused)\b",
+    r"^\s*[A-Z][\w'\u2019 .-]{0,30}?\s(?:is\s)?(?:ready|up|open|running|launched|closed|muted|locked)\s*[.!\u2014]",
+    r"\b(?:up and running|opened it|it's open|it\u2019s open)\b",
+    r"\b(?:got|have|has)\s+(?!no\b|not\b|never\b)(?:(?!\bto\b)[\w.'\u2019 -]){1,40}?\s"
+    r"(?:installed|open|opened|running|closed|muted|paused)\b",
+    r"\b(?:installed|uninstalled|opened|launched|updated|closed)\s+successfully\b",
+    r"\b(?:just\s+)?finished\s+(?:installing|uninstalling|updating|downloading)\b",
+    r"^\s*(?:done|all set|there you go)\b",
+)]
+GUARD_NUDGE = ("[Automatic check from Athena's own system, not from the user] No action has been "
+               "run on the PC in this turn: no pc_control call returned STATUS: done. Your draft "
+               "reply said something was done on the PC. If the user wants something done on the "
+               "PC, call pc_control now, even if it was done earlier in the chat. Otherwise answer "
+               "again without saying anything was done. Don't mention this check; just reply to the user.")
+GUARD_NOTE = ("I didn't actually do that: nothing was run on the PC. Ask me once more and I'll "
+              "use my hands for it properly.")
+ACTION_RE = re.compile(
+    r"\b(?:open|close|quit|exit|install|uninstall|update|upgrade|launch|start|run|play|pause|resume|"
+    r"skip|mute|unmute|volume|lock|restart|reboot|shut ?down|sleep|kill|turn|switch|show|pull up|"
+    r"try again|again|do it|retry)\b", re.IGNORECASE)
+QUESTION_RE = re.compile(r"^\s*(?:how|what|why|when|where|who|which|should|could|would|can you explain|"
+                         r"is|are|do|does|did)\b|\?\s*$", re.IGNORECASE)
+
+
+def is_action_request(messages: list) -> bool:
+    """The user's latest message asks for something to be done (not a question about it)."""
+    for m in reversed(messages or []):
+        if isinstance(m, dict) and m.get("role") == "user":
+            text = str(m.get("content", ""))
+            return bool(ACTION_RE.search(text)) and not QUESTION_RE.search(text)
+    return False
+
+
+def retry_messages(messages: list) -> list:
+    """System prompt plus your recent requests only: her earlier replies are left out, so
+    there's no earlier 'it's open' for her to copy."""
+    msgs = [m for m in messages if isinstance(m, dict)]
+    system = [m for m in msgs if m.get("role") == "system"]
+    users = [dict(m) for m in msgs[-8:] if m.get("role") == "user"][-3:]
+    if users:
+        users[-1]["content"] = str(users[-1].get("content", "")) + "\n\n" + GUARD_NUDGE
+    return system + users
+
+
+def _has_pc_tool(data: dict) -> bool:
+    for t in data.get("tools") or []:
+        name = str(((t or {}).get("function") or {}).get("name", "")) if isinstance(t, dict) else ""
+        if "pc_control" in name:
+            return True
+    return False
+
+
+def _acted_this_turn(messages: list) -> bool:
+    """A pc_control result with STATUS: done since the user's last message."""
+    for m in reversed(messages or []):
+        if not isinstance(m, dict):
+            continue
+        if m.get("role") == "user" and not str(m.get("content", "")).startswith("[Automatic check"):
+            return False
+        if m.get("role") == "tool" and "STATUS: done" in str(m.get("content", "")):
+            return True
+    return False
+
+
+def claims_action(text: str) -> bool:
+    return any(r.search(text or "") for r in CLAIM_RES)
+
+
+def parse_reply(raw: bytes, streamed: bool) -> tuple[str, bool]:
+    """(content, made_tool_calls) from Ollama's /api/chat reply, streamed or not."""
+    parts, tools = [], False
+    lines = raw.decode("utf-8", errors="replace").splitlines() if streamed else [raw.decode("utf-8", errors="replace")]
+    for line in lines:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        msg = obj.get("message") or {}
+        parts.append(str(msg.get("content") or ""))
+        tools = tools or bool(msg.get("tool_calls"))
+    return "".join(parts), tools
+
+
+def add_note(raw: bytes, streamed: bool) -> bytes:
+    """Replace a false 'done' reply with the plain truth."""
+    if not streamed:
+        obj = json.loads(raw)
+        obj["message"] = {"role": "assistant", "content": GUARD_NOTE}
+        return json.dumps(obj).encode()
+    lines = raw.decode("utf-8", errors="replace").rstrip("\n").split("\n")
+    last = json.loads(lines[-1])
+    one = {"model": last.get("model", ""), "created_at": last.get("created_at", ""),
+           "message": {"role": "assistant", "content": GUARD_NOTE}, "done": False}
+    last["message"] = {"role": "assistant", "content": ""}
+    return (json.dumps(one) + "\n" + json.dumps(last) + "\n").encode()
+
+
+def _guard_log(event: dict) -> None:
+    try:
+        with open(HOME / "logs" / "honesty-guard.log", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), **event}) + "\n")
+    except OSError:
+        pass
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -367,16 +488,13 @@ class Handler(BaseHTTPRequestHandler):
                     body = json.dumps(data).encode()
             except (AttributeError, TypeError):
                 pass
-        local = json.dumps(local_body(data)).encode() if data is not None else body
-        attempts = []
-        if is_chat and (WATCH.pc_up() or wake_pc_brain()):
-            pc_body = body
-            if data is not None:
-                pc_body = json.dumps({**data, "model": CFG["pc_model"]}).encode()
-                if self.path.startswith("/api/chat"):
-                    PRIMER.prime(data)  # keep the NUC ready in case the PC goes away
-            attempts.append((CFG["pc"], pc_body))
-        attempts.append((CFG["local"], local))  # the NUC itself, with the original model name
+        attempts = self._attempts(is_chat, data, body)
+        if (is_chat and data is not None and self.path.startswith("/api/chat")
+                and CFG.get("honesty_guard", True) and _has_pc_tool(data)
+                and not _acted_this_turn(data.get("messages") or [])
+                and is_action_request(data.get("messages") or [])):
+            self._guarded(method, headers, data, attempts)
+            return
 
         for base, payload in attempts:
             try:
@@ -412,6 +530,80 @@ class Handler(BaseHTTPRequestHandler):
             if is_chat and resp.status == 200:
                 _record_reply(tail, "PC" if base == CFG["pc"] else "NUC")
             return
+
+    def _attempts(self, is_chat: bool, data: dict | None, body: bytes, prime: bool = True) -> list:
+        local = json.dumps(local_body(data)).encode() if data is not None else body
+        attempts = []
+        if is_chat and (WATCH.pc_up() or wake_pc_brain()):
+            pc_body = body
+            if data is not None:
+                pc_body = json.dumps({**data, "model": CFG["pc_model"]}).encode()
+                if prime and self.path.startswith("/api/chat"):
+                    PRIMER.prime(data)  # keep the NUC ready in case the PC goes away
+            attempts.append((CFG["pc"], pc_body))
+        attempts.append((CFG["local"], local))  # the NUC itself, with the original model name
+        return attempts
+
+    def _fetch_all(self, method: str, headers: dict, attempts: list):
+        """Like the streaming path, but read the whole reply. Returns
+        (status, headers, raw, where) or None if no brain answered."""
+        for base, payload in attempts:
+            try:
+                upstream = _conn(base, timeout=900)
+                upstream.request(method, self.path, body=payload or None, headers=headers)
+                resp = upstream.getresponse()
+                raw = resp.read()
+            except (OSError, http.client.HTTPException):
+                upstream.close()
+                if base == CFG["pc"]:
+                    WATCH.mark_down()
+                    continue
+                return None
+            upstream.close()
+            if base == CFG["pc"] and (resp.status >= 500 or (resp.status == 200 and not raw)):
+                if not raw:
+                    WATCH.mark_down()
+                continue
+            return resp.status, resp.getheaders(), raw, ("PC" if base == CFG["pc"] else "NUC")
+        return None
+
+    def _guarded(self, method: str, headers: dict, data: dict, attempts: list) -> None:
+        streamed = data.get("stream", True) is not False
+        got = self._fetch_all(method, headers, attempts)
+        if got is None:
+            self.send_error(502, "Athena's brain (Ollama) isn't running on this machine")
+            return
+        status, rheaders, raw, where = got
+        if status == 200:
+            text, tools = parse_reply(raw, streamed)
+            if not tools and claims_action(text):
+                _guard_log({"event": "claim_without_action", "draft": text[:200], "where": where})
+                retry = {**data, "messages": retry_messages(data.get("messages") or [])}
+                body2 = json.dumps(retry).encode()
+                got2 = self._fetch_all(method, headers, self._attempts(True, retry, body2, prime=False))
+                if got2 is not None and got2[0] == 200:
+                    status, rheaders, raw, where = got2
+                    text2, tools2 = parse_reply(raw, streamed)
+                    if not tools2 and claims_action(text2):
+                        raw = add_note(raw, streamed)
+                        _guard_log({"event": "note_added", "reply": text2[:200]})
+                    else:
+                        _guard_log({"event": "fixed", "tool_call": tools2, "reply": text2[:200]})
+                else:
+                    raw = add_note(raw, streamed)
+                    _guard_log({"event": "note_added_retry_failed"})
+        self.send_response(status)
+        for k, v in rheaders:
+            if k.lower() not in HOP_HEADERS:
+                self.send_header(k, v)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+        self.wfile.flush()
+        self.close_connection = True
+        if status == 200:
+            _record_reply(raw[-8192:], where)
 
     def _relay(self, resp: http.client.HTTPResponse, first: bytes = b"") -> bytes:
         """Stream the response through (starting with `first`, already read); return its

@@ -152,7 +152,13 @@ Results in `bench/results/week2/*.jsonl`.
    the next new chat starts in ~0.8 s. Run B8 (n=16 chats, 12 actions): chat p50 2.4 s, p95
    4.8 s (one 8.6 s right after a router restart; 3.6 s without it), actions p50 2.0 / p95 3.2 s.
 
-**What's left on the chat target:** the first word is now under ~1 s; the rest is writing at
+6. **Live replies (streaming), your choice 12 Dec:** her server only answers once a reply is
+   finished, so the router streams from the brain itself and publishes the words (live feed,
+   server key); the HUD and app 1.5 show them in the waiting bubble. **First words on screen
+   ~1.0 s** (through the HUD's tunnel; full reply 2.4 s). PC actions stay unstreamed so the
+   honesty check can stop a false "done" first.
+
+**The chat target, read as the wait you feel:** the first word is now under ~1 s, and with live replies that's what you wait for; the rest is writing at
 ~45–50 words/s, so any reply over ~100 words passes 3 s. Options: shorter replies by default
 (a SOUL rule; changes how she talks), or streaming in the app so the wait you feel is the
 first word. Not hardware: buying isn't indicated.

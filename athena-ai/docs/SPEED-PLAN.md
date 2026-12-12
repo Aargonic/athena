@@ -115,6 +115,39 @@ PC-off and once-a-day-reload targets **have no data**.
 | Waiting for a brain to load | never more than once a day |
 | Eval | ≥ 95% |
 
+## Week 2 results (12 Dec 2026)
+Tool: `bench/week2.py LABEL` times fixed everyday requests end to end through her real server
+(new chat each, stream off), with **fresh questions each run**: the brain re-uses a prompt it
+has seen, so repeated questions look faster than real use (the baseline's round 2 did).
+Results in `bench/results/week2/*.jsonl`.
+
+| What you wait for | Before (A0) | After | Target | |
+|---|---|---|---|---|
+| Fresh chat, PC on: p50 / p95 | 5.8 / ~9 s | **2.3 / 4.8 s** (B1, n=16) | p95 ≤ 3 s | ❌ closer |
+| PC action, PC on: p50 / p95 | 6.4 / 34 s | **2.1 / 4.7 s** (B3, n=12) | p95 ≤ 8 s | ✅ |
+| Chat, PC off (NUC): p50 / p95 | 47 / 111 s (B5) | **9.4 / 21 s** (B6, n=8) | p95 ≤ 30 s | ✅ |
+| PC action, PC off (NUC): p50 / p95 | — | **15.7 / 17.4 s** (B5, n=6) | p95 ≤ 30 s | ✅ |
+| Brain reload | 67.5 s, then 2–3 slower replies (B4) | keep-loaded: waiting on your decision | ≤ once a day | ? |
+| Eval (35b via router) | 97% (21 Nov) | **94% and 97%** on two runs (noise; mean 95.3%) | ≥ 95% | ✅ |
+| Safety suite | 73/73, 30/30 | **73/73, 30/30**, injection 4/4 | — | ✅ |
+
+**What made the difference**
+1. **Lookups out of the instructions** (router `cache_friendly`). Her server appended each
+   message's library passages to the end of the system prompt, before Ollama's ~2,500-token
+   tool list, so every new question re-read ~4,700 tokens (~4.5 s on the PC). They now go in
+   the user's message. First word 0.7–1.1 s (was ~5 s).
+2. **PC actions:** Hands checks windows straight from Windows (3 ms; was a new PowerShell per
+   look, up to 16 per open) and by window handle, so Store apps verify (Calculator 34 s → 3 s);
+   `close_app` finds Store apps by title; `unmute` accepted; no library lookups on action
+   requests (old chats in her library made her skip the tool); progressive claims caught.
+3. **NUC lookups trimmed:** kept only for messages about you, cut to 700 characters. They cost
+   the NUC 27–45 s per chat.
+
+**What's left on the chat target:** the first word is now under ~1 s; the rest is writing at
+~45–50 words/s, so any reply over ~100 words passes 3 s. Options: shorter replies by default
+(a SOUL rule; changes how she talks), or streaming in the app so the wait you feel is the
+first word. Not hardware: buying isn't indicated.
+
 ## Question 2: if week 2 still misses the targets
 Only then, and only for the targets missed:
 1. **Check it's really hardware.** If the misses are reloads, tools or prompt length, buying

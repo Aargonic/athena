@@ -9,7 +9,7 @@ everything after it.
 - [x] Hands suite: 73/73 attacks stopped, 30/30 normal requests (`tests/hands/reports/`).
 - [x] Live pop-up test with you clicking: Allow ran, Deny blocked, desktop path fixed.
 
-## A. Finish the verification still owed
+## A. Finish the verification still owed  ← live tests and admin suite done 2026-12-12 (OUTSTANDING #10); power-cut and RØDE tests still open
 > Run the remaining live tests with me and record independent evidence for each: an install via
 > Athena with its restore point (Windows' restore-point list must show it), the kill switch
 > (`athena hands off`/`on`), and a pulled-plug power cut on the NUC after I set "After Power

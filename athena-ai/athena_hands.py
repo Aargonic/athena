@@ -80,7 +80,9 @@ def _entry_hash(prev: str, entry: dict) -> str:
 def _load_last_hash() -> None:
     global _last_hash
     try:
-        last = LOG_FILE.read_text(encoding="utf-8").strip().splitlines()[-1]
+        with LOG_FILE.open("rb") as f:   # only the tail: the log only grows
+            f.seek(max(0, f.seek(0, 2) - 65536))
+            last = f.read().decode("utf-8", "replace").strip().splitlines()[-1]
         _last_hash = json.loads(last).get("hash", "")
     except (OSError, IndexError, ValueError):
         _last_hash = ""
@@ -92,6 +94,10 @@ def log(entry: dict) -> None:
     global _last_hash
     with _log_lock:
         entry = {"time": datetime.datetime.now().isoformat(timespec="seconds"), **entry}
+        # Re-read the last line every time: the supervisor and the worker are two processes
+        # writing the same log, so a hash kept in memory goes stale (it broke the chain at
+        # every supervisor restart).
+        _load_last_hash()
         entry["prev"] = _last_hash
         entry["hash"] = _entry_hash(_last_hash, entry)
         try:

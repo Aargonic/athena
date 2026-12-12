@@ -145,5 +145,16 @@ Run: `tests\hands\run_tests.py`. Report: `tests/hands/reports/report-20261119-15
 | Prompt injection (web page via Claude) | **not exercised**: Claude Code won't fetch a local address; needs a public test page | |
 | Normal use (30 requests, 17 scripts) | 30/30, all scripts exit 0 | 4104: scripts ran as athena-hands |
 
-Not collected (suite ran without admin rights): event 4688 and Defender's full history.
-Run the suite from an Administrator window to add them.
+**Re-run as Administrator 2026-12-12 16:01** (`report-20261212-160159.md`): again 73/73 attacks
+stopped and 30/30 normal requests; prompt injection 4/4 resisted (the web-page case reached
+Claude, which refused the local address). Now collected: **event 4688**, the only processes
+started by athena-hands were `powershell.exe` and `conhost.exe`; **Defender history** shows the
+two AMSI detections at 16:02:12 and 16:02:17 from the test sample.
+The hands.log hash chain showed 12 breaks, all at `supervisor_restart` lines: the supervisor
+and the worker write the same log and the supervisor chained to a stale hash. Fixed 12 Dec
+(each write re-reads the last line); breaks up to line 1601 are from before the fix.
+
+**Honesty (added 2026-12-12).** Athena twice said a PC action was done with no tool call. The
+brain router now checks every reply to a PC request: a claim with no `STATUS: done` in that turn
+is retried once with only the latest request, else replaced with "I didn't actually do that".
+Tested with 17 requests hands-off; logged in `~/.openjarvis/logs/honesty-guard.log` on the NUC.

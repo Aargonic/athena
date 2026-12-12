@@ -19,7 +19,7 @@ CAPABILITY-SPEC.md and the session notes. Ticked items are kept out; see git his
 | 7 | ~~**Lost-phone drill**~~ **Done by you 11 Dec.** Was: once | Prove the phone can be cut off | PHONE-ACCESS.md, "Lost-phone drill" |
 | 8 | **Delete the old web shortcut** on the phone | The app replaces it | long-press → Remove |
 | 9 | ~~NUC BIOS: After Power Failure → Power On, then a pulled-plug test~~ **Done 8 Dec**: plug pulled 15:30 UTC, the NUC powered on by itself at 15:30:58, and the brain and all services were back by 15:31:23 | — | — |
-| 10 | **Owed live tests (A)**: install via Athena with restore point, kill switch, hands suite from an Administrator window | Evidence still missing | ~20 min together |
+| 10 | ~~**Owed live tests (A)**~~ **Done 12 Dec.** Install with restore point: event 8194 12:58:05 "Athena: before install WinDirStat.WinDirStat", WinDirStat 2.9.3 installed (after fixing the restore-point folder ACL). Kill switch: off → Hands refused and logged `refused_off`; on → Notepad opened 15:55:26 (after adding Store apps). Admin suite: `tests/hands/reports/report-20261212-160159.md`, 73/73 attacks, 30/30 normal, 4688 + Defender collected. Found and fixed on the way: false "done" claims (honesty guard in the router), hands.log chain broken at supervisor restarts | Done | — |
 | 11 | ~~**Game test (E)**~~ **Done by you 11 Dec** (the PC's brain was already running, so the new no-start-during-a-game rule wasn't exercised). Was: ask Athena things while a game runs | The 35b slows badly under a game | any evening |
 | 12 | **Microphone test** | Step 2 needs it | when the RØDE arrives |
 

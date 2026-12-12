@@ -542,6 +542,7 @@ class MainActivity : Activity() {
         setBusy(true)
         stopSpeaking()
         forgetSpeech()
+        val voice = if (voiceOn) LiveVoice().also { liveVoice = it } else null
         bubble(t, mine = true)
         history.add(JSONObject().put("role", "user").put("content", t))
         saveHistory()
@@ -552,7 +553,7 @@ class MainActivity : Activity() {
         val rid = java.util.UUID.randomUUID().toString().replace("-", "")
         setPending(rid)
         val liveStop = java.util.concurrent.atomic.AtomicBoolean(false)
-        watchLive(waiting, liveStop)
+        watchLive(waiting, liveStop, voice)
 
         io.execute {
             var reply: String
@@ -584,14 +585,14 @@ class MainActivity : Activity() {
                 dropUnanswered(); setPending(null)
             }
             liveStop.set(true)
-            ui.post { show(waiting, reply, meta) }
+            ui.post { show(waiting, reply, meta, voice) }
         }
     }
 
     /** Her reply as she writes it: the gateway's GET /v1/live (the brain router's live feed),
      *  shown in the "Thinking…" bubble until the finished reply replaces it. Each brain call is a
      *  numbered generation; only ones started after this message are shown. */
-    private fun watchLive(waiting: TextView, stop: java.util.concurrent.atomic.AtomicBoolean) {
+    private fun watchLive(waiting: TextView, stop: java.util.concurrent.atomic.AtomicBoolean, voice: LiveVoice?) {
         Thread {
             try {
                 val (c0, b0) = http("GET", "/v1/live?seq=-1", null, null, 5_000)
@@ -613,6 +614,7 @@ class MainActivity : Activity() {
                     val text = st.optString("text", "")
                     if (s > s0 && text.isNotBlank() && text != shown) {
                         shown = text
+                        voice?.feed(text)
                         ui.post {
                             if (!stop.get()) { waiting.text = plain(text); waiting.setTextColor(ink); scrollDown() }
                         }
@@ -626,7 +628,7 @@ class MainActivity : Activity() {
         }.apply { isDaemon = true }.start()
     }
 
-    private fun show(waiting: TextView, reply: String, meta: String) {
+    private fun show(waiting: TextView, reply: String, meta: String, voice: LiveVoice? = null) {
         (waiting.parent as? View)?.let { transcript.removeView(it) }
         bubble(reply, mine = false, meta = meta)
         if (chatHidden) android.widget.Toast.makeText(this, reply.take(160), android.widget.Toast.LENGTH_LONG).show()
@@ -634,7 +636,112 @@ class MainActivity : Activity() {
         busy = false
         setBusy(false)
         checkServer()
-        if (voiceOn && meta.isNotEmpty()) speak(reply)
+        if (voiceOn && meta.isNotEmpty()) {
+            // Already speaking the live words: queue the rest. Otherwise (left the app, no live
+            // words) the old way, which waits for you to come back.
+            if (voice != null && inFront && !voice.stopped) voice.feed(reply, final = true)
+            else { voice?.stop(); speak(reply) }
+        } else voice?.stop()
+    }
+
+    // ------------------------------------------------------------------ voice while she writes
+
+    private var liveVoice: LiveVoice? = null
+
+    /** Her voice sentence by sentence while she's still writing: each finished sentence goes to
+     *  her server's voice at once (~0.1 s a word) and the next is made while one plays. Speaking
+     *  only once the whole reply was finished left the voice 3-5 s behind the words on screen. */
+    private inner class LiveVoice {
+        @Volatile var stopped = false
+        @Volatile private var finished = false
+        private var said = 0
+        private var text = ""
+        private var n = 0
+        private val pending = java.util.concurrent.atomic.AtomicInteger(0)
+        private val maker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private val ready = ArrayDeque<File>()   // made, waiting to play (UI thread only)
+        private var mp: MediaPlayer? = null
+        private val sentence = Regex("[\\s\\S]*?(?:[.!?\u2026]+[\"'\u201D\u2019)\\]]*(?=\\s)|\\n+)")
+
+        private fun sayable(t: String): String {
+            var x = t.replace(Regex("```[\\s\\S]*?```"), " I've put the code on screen. ")
+            val open = x.indexOf("```")
+            if (open >= 0) x = x.substring(0, open) + " I've put the code on screen. "
+            return x.trimStart()
+        }
+        private fun clean(t: String) = t.replace(Regex("[*_#`>|\\[\\]]"), "").replace(Regex("\\s+"), " ").trim()
+
+        /** Queue the complete sentences of [t] not queued yet; with [final], the rest too. */
+        @Synchronized fun feed(t: String, final: Boolean = false) {
+            if (stopped) return
+            val x = sayable(t)
+            if (!x.startsWith(text.substring(0, said))) said = 0   // a different text: from the top
+            text = x
+            var chunk = StringBuilder()
+            var pos = said
+            while (pos < x.length) {
+                val m = sentence.find(x, pos) ?: break
+                if (m.value.isEmpty() || m.range.first != pos) break
+                chunk.append(m.value); pos = m.range.last + 1
+                if (clean(chunk.toString()).length >= (if (n == 0) 12 else 40)) { say(chunk.toString()); chunk = StringBuilder(); said = pos }
+            }
+            if (final) {
+                val left = x.substring(said)
+                if (clean(left).isNotEmpty()) say(left)
+                said = x.length; finished = true
+                if (pending.get() == 0) ui.post { if (mp == null) playNext() }
+            }
+        }
+
+        private fun say(chunk: String) {
+            val t = clean(chunk).take(1500)
+            if (t.isEmpty()) return
+            n++
+            pending.incrementAndGet()
+            try {
+                maker.execute {
+                    var f: File? = null
+                    if (!stopped) try {
+                        val (code, bytes) = http("POST", "/v1/speech/synthesize", JSONObject().put("text", t).toString().toByteArray(), "application/json", 120_000)
+                        if (code == 200) f = File(cacheDir, "live-${System.nanoTime()}.wav").apply { writeBytes(bytes) }
+                    } catch (_: Exception) {}
+                    ui.post {
+                        pending.decrementAndGet()
+                        if (f != null && !stopped) ready.addLast(f) else f?.delete()
+                        if (mp == null) playNext()
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) { pending.decrementAndGet() }
+        }
+
+        private fun playNext() {
+            if (stopped) return
+            val f = ready.removeFirstOrNull()
+            if (f == null) {
+                mp = null
+                setHoloState(if (busy) "thinking" else "idle")
+                if (finished && pending.get() == 0) { maker.shutdown(); if (liveVoice === this) liveVoice = null }
+                return
+            }
+            try {
+                mp = MediaPlayer().apply {
+                    setDataSource(f.path)
+                    setOnCompletionListener { it.release(); f.delete(); mp = null; playNext() }
+                    prepare(); start()
+                }
+                setHoloState("speaking")
+            } catch (_: Exception) { f.delete(); mp = null; playNext() }
+        }
+
+        fun stop() {
+            stopped = true
+            maker.shutdownNow()
+            ui.post {
+                mp?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+                mp = null
+                ready.forEach { it.delete() }; ready.clear()
+            }
+        }
     }
 
     /** Her reply and the small line under it (brain, tools used), from a chat completion. */
@@ -833,6 +940,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopSpeaking() {
+        liveVoice?.stop(); liveVoice = null
         if (player != null && ::holo.isInitialized && !busy) setHoloState("idle")
         player?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
         player = null

@@ -462,7 +462,7 @@ async function liveGet(seq, len, ms) {
   return r.json();
 }
 function liveWatch() {
-  const w = { stop: false, el: null, shown: "" };
+  const w = { stop: false, el: null, shown: "", voice: speakOn ? new Voice() : null };
   if (!liveUrl()) return w;
   (async () => {
     let s0, seq, len = 0;
@@ -473,6 +473,7 @@ function liveWatch() {
       if (w.stop) break;
       if (st.seq > s0 && st.text.trim() && st.text !== w.shown) {
         w.shown = st.text;
+        if (w.voice) w.voice.feed(st.text);
         if (GODDESS) {
           if (!w.el) w.el = addMsg("her", st.text, "writing…");
           else { w.el.innerHTML = md(st.text) + `<div class="meta">writing…</div>`; $("convo").scrollTop = $("convo").scrollHeight; }
@@ -484,6 +485,7 @@ function liveWatch() {
   return w;
 }
 function liveEnd(w) { w.stop = true; if (w.el) w.el.remove(); }
+
 
 /* ---------------- "hide chat" / "show chat": typed, said into the mic, or said in the room ---------------- */
 // Handled on screen at once and never sent to her brain. Only whole short commands count, so
@@ -583,21 +585,58 @@ async function ask(text) {
     $("gLast").textContent = secs + " s"; $("gLastS").textContent = "at " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   } else if (long) { showPanel("Athena", reply, meta); caption(reply.split(/\n/)[0].slice(0, 160)); }
   else caption(reply);
-  if (speakOn) await speak(long ? reply.replace(/```[\s\S]*?```/g, " I've put the code on screen. ") : reply);
+  // The voice already started on the live words; this queues whatever is left of the finished reply.
+  if (speakOn) await (live.voice || new Voice()).finish(reply);
   setState("idle");
 }
 
 /* ---------------- her voice (Kokoro, via her server) ---------------- */
 let audioCtx;
-async function speak(text) {
-  const plain = text.replace(/[*_#`>|\[\]]/g, "").slice(0, 3000);
-  try {
-    const r = await fetch(API + "/v1/speech/synthesize", {
-      method: "POST", headers: authed({ "Content-Type": "application/json" }), body: JSON.stringify({ text: plain }),
+// Spoken sentence by sentence, while she's still writing: each finished sentence goes to her voice
+// at once (her server's Kokoro, ~0.1 s per word), the next is made while one plays. Speaking the
+// whole reply only after it was finished left the voice 3-5 s behind the words on screen.
+function sayable(t) {
+  let s = t.replace(/```[\s\S]*?```/g, " I've put the code on screen. ");
+  const open = s.indexOf("```"); if (open >= 0) s = s.slice(0, open) + " I've put the code on screen. ";
+  return s;
+}
+const clean = (t) => t.replace(/[*_#`>|\[\]]/g, "").replace(/\s+/g, " ").trim();
+class Voice {
+  constructor() { this.said = 0; this.text = ""; this.made = Promise.resolve(); this.played = Promise.resolve(); this.stopped = false; this.n = 0; }
+  // Queue the complete sentences in `t` not queued yet; with final, the rest too.
+  feed(t, final = false) {
+    if (this.stopped) return;
+    const s = sayable(t).replace(/^\s+/, "");   // the finished reply is trimmed; keep both alike
+    if (!s.startsWith(this.text.slice(0, this.said))) { this.said = 0; this.text = ""; }  // a new text: start it from the top
+    this.text = s;
+    let rest = s.slice(this.said), cut = 0;
+    const re = /[\s\S]*?(?:[.!?…]+["'”’)\]]*(?=\s)|\n+)/g;
+    let m, chunk = "";
+    while ((m = re.exec(rest)) && m[0]) {
+      chunk += m[0]; cut = re.lastIndex;
+      if (clean(chunk).length >= (this.n === 0 ? 12 : 40)) { this.say(chunk); chunk = ""; this.said += cut; rest = rest.slice(cut); re.lastIndex = 0; cut = 0; }
+    }
+    if (final) { const left = s.slice(this.said); if (clean(left)) this.say(left); this.said = s.length; }
+  }
+  say(chunk) {
+    const text = clean(chunk).slice(0, 1500); if (!text) return;
+    this.n++;
+    const audio = this.made = this.made.then(async () => {
+      if (this.stopped) return null;
+      try {
+        const r = await fetch(API + "/v1/speech/synthesize", { method: "POST", headers: authed({ "Content-Type": "application/json" }), body: JSON.stringify({ text }) });
+        return r.ok ? await r.arrayBuffer() : null;
+      } catch (e) { return null; }
     });
-    if (!r.ok) return;
+    this.played = this.played.then(async () => { const b = await audio; if (b && !this.stopped) await playAudio(b); });
+  }
+  async finish(t) { if (t != null) this.feed(t, true); await this.played; }
+  stop() { this.stopped = true; }
+}
+async function playAudio(bytes) {
+  try {
     audioCtx = audioCtx || new AudioContext();
-    const buf = await audioCtx.decodeAudioData(await r.arrayBuffer());
+    const buf = await audioCtx.decodeAudioData(bytes);
     const src = audioCtx.createBufferSource(); src.buffer = buf;
     const an = audioCtx.createAnalyser(); an.fftSize = 512;
     src.connect(an); an.connect(audioCtx.destination);
@@ -617,6 +656,7 @@ async function speak(text) {
     live = false; breath.style.transform = "";
   } catch (e) { /* voice add-on missing: stay silent */ }
 }
+async function speak(text) { await new Voice().finish(text); }
 
 /* ---------------- listening (your mic -> her server's speech-to-text) ---------------- */
 let rec, chunks = [];

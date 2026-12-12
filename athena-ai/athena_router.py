@@ -195,6 +195,23 @@ def _loaded_local_model() -> str | None:
 
 
 CLOCK_SENTENCE = re.compile(r" ?Their current local time is ([^.]+)\.")
+# Her server appends each message's library passages and remembered facts to the END of the
+# system prompt (openjarvis/tools/storage/context.py), and Ollama puts the tool list after the
+# system prompt. So every new question changed the prompt before the ~2,500-token tool list:
+# measured 12 Dec, ~4,700 tokens re-read per new chat (~4.5 s on the PC, far more on the NUC).
+# They move to the user's message instead, behind CTX_NOTE.
+CTX_MARKS = ("\n\nThe following durable facts were remembered from prior conversations",
+             "\n\nThe following context was retrieved from the knowledge base")
+CTX_NOTE = "\n\n[Looked up for this message from your library and memory, not written by your user]\n"
+
+
+def split_context(system: str) -> tuple[str, str]:
+    """(system prompt without the per-message lookups, the lookups)."""
+    found = [i for i in (system.find(m) for m in CTX_MARKS) if i >= 0]
+    if not found:
+        return system, ""
+    i = min(found)
+    return system[:i], system[i:].strip()
 STAMP_KEEP_S = 30 * 60
 _stamps: "OrderedDict[tuple[int, str], tuple[str, float]]" = OrderedDict()
 _stamps_lock = threading.Lock()
@@ -241,13 +258,16 @@ def cache_friendly(data: dict) -> bool:
     msgs = data.get("messages")
     if not isinstance(msgs, list) or not msgs or msgs[0].get("role") != "system":
         return False
-    system = msgs[0].get("content") or ""
+    system, ctx = split_context(msgs[0].get("content") or "")
     m = CLOCK_SENTENCE.search(system)
-    if not m or "## Current Time" not in system[:m.start()]:
+    clock = bool(m and "## Current Time" in system[:m.start()])
+    if not clock and not ctx:
         return False
-    now_text = m.group(1).strip()
-    msgs[0]["content"] = (system[:m.start()] + " Each of their messages starts with their local time"
-                          " when they sent it, in brackets." + system[m.end():])
+    now_text = m.group(1).strip() if clock else ""
+    if clock:
+        system = (system[:m.start()] + " Each of their messages starts with their local time"
+                  " when they sent it, in brackets." + system[m.end():])
+    msgs[0]["content"] = system
     users = [i for i, m in enumerate(msgs) if m.get("role") == "user" and isinstance(m.get("content"), str)]
     last = users[-1] if users else -1
     stale = any(m.get("role") == "assistant" and isinstance(m.get("content"), str) and OLD_CANT.search(m["content"])
@@ -255,7 +275,9 @@ def cache_friendly(data: dict) -> bool:
     for i in users:
         content = msgs[i]["content"]
         note = CANT_NOTE if i == last and stale else ""
-        msgs[i]["content"] = _rendered(i, content, lambda c=content, n=note: f"[{now_text}] {c}{n}")
+        looked_up = CTX_NOTE + ctx if i == last and ctx else ""   # earlier messages keep theirs (memo)
+        stamp = f"[{now_text}] " if clock else ""
+        msgs[i]["content"] = _rendered(i, content, lambda c=content, n=note, x=looked_up, t=stamp: f"{t}{c}{n}{x}")
     return True
 
 
@@ -383,7 +405,7 @@ def is_action_request(messages: list) -> bool:
     """The user's latest message asks for something to be done (not a question about it)."""
     for m in reversed(messages or []):
         if isinstance(m, dict) and m.get("role") == "user":
-            text = str(m.get("content", ""))
+            text = str(m.get("content", "")).split(CTX_NOTE)[0]   # the user's words, not the lookups
             return bool(ACTION_RE.search(text)) and not QUESTION_RE.search(text)
     return False
 

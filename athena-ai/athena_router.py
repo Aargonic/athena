@@ -39,7 +39,7 @@ import time
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 CONFIG_FILE = Path(__file__).resolve().parent / "router.json"
 DEFAULTS = {
@@ -456,6 +456,56 @@ class PcPrimer:
 
 PC_PRIMER = PcPrimer()
 
+SERVER_KEY = Path.home() / ".config" / "athena" / "server.key"
+
+
+class LiveFeed:
+    """Her reply as it's being written, for the app and HUD to show word by word.
+
+    Her server runs its whole tool loop and only then answers (stream:true there sends the
+    finished reply as one chunk), so the router streams from the brain itself, publishes the
+    words here, and still hands her server the finished reply. Each brain call is one
+    'generation' (seq); a client notes seq before sending and shows later ones. Readable only
+    with her server key (status port: GET /athena/live)."""
+
+    def __init__(self) -> None:
+        self.cond = threading.Condition()
+        self.seq, self.text, self.done = 0, "", True
+
+    def start(self) -> None:
+        with self.cond:
+            self.seq, self.text, self.done = self.seq + 1, "", False
+            self.cond.notify_all()
+
+    def add(self, piece: str) -> None:
+        if piece:
+            with self.cond:
+                self.text += piece
+                self.cond.notify_all()
+
+    def finish(self) -> None:
+        with self.cond:
+            self.done = True
+            self.cond.notify_all()
+
+    def wait(self, seq: int, length: int, timeout: float = 15.0) -> dict:
+        end = time.time() + timeout
+        with self.cond:
+            # Wait for more words or a new generation (a finished one just waits out the timeout).
+            while self.seq == seq and len(self.text) <= length:
+                left = end - time.time()
+                if left <= 0:
+                    break
+                self.cond.wait(left)
+            more = timeout > 0 and not self.done
+        if more:
+            time.sleep(0.2)   # gather a few more words: ~5 updates a second, not one per word
+        with self.cond:
+            return {"seq": self.seq, "text": self.text, "done": self.done}
+
+
+LIVE = LiveFeed()
+
 
 
 # ---------------------------------------------------------------------------
@@ -617,6 +667,10 @@ class Handler(BaseHTTPRequestHandler):
                 and is_action_request(data.get("messages") or [])):
             self._guarded(method, headers, data, attempts)
             return
+        if (is_chat and data is not None and self.path.startswith("/api/chat")
+                and data.get("stream") is False and CFG.get("live_feed", True)):
+            self._live(method, headers, data, attempts)
+            return
 
         for base, payload in attempts:
             try:
@@ -736,6 +790,81 @@ class Handler(BaseHTTPRequestHandler):
             if where == "PC":
                 PC_PRIMER.after(data)
 
+    def _live(self, method: str, headers: dict, data: dict, attempts: list) -> None:
+        """A non-streamed chat, streamed from the brain: words go to LIVE as they come, and her
+        server gets the usual single JSON reply (Ollama's last chunk with the whole message)."""
+        for base, payload in attempts:
+            try:
+                body = json.loads(payload)
+                body["stream"] = True
+                upstream = _conn(base, timeout=900)
+                upstream.request(method, self.path, body=json.dumps(body).encode(), headers=headers)
+                resp = upstream.getresponse()
+                if resp.status != 200:
+                    raw = resp.read()
+                    upstream.close()
+                    if base == CFG["pc"] and resp.status >= 500:
+                        WATCH.mark_down()
+                        continue
+                    return self._send_whole(resp.status, raw)
+                LIVE.start()
+                content, thinking, calls, last = [], [], [], {}
+                for line in resp:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    obj = json.loads(line)
+                    msg = obj.get("message") or {}
+                    if msg.get("content"):
+                        content.append(msg["content"])
+                        LIVE.add(msg["content"])
+                    if msg.get("thinking"):
+                        thinking.append(msg["thinking"])
+                    if msg.get("tool_calls"):
+                        calls.extend(msg["tool_calls"])
+                    if obj.get("error"):
+                        raise ValueError(obj["error"])
+                    last = obj
+                upstream.close()
+                LIVE.finish()
+                if not last.get("done"):
+                    raise ValueError("the reply ended early")
+            except (OSError, ValueError, http.client.HTTPException):
+                LIVE.finish()
+                try:
+                    upstream.close()
+                except Exception:
+                    pass
+                if base == CFG["pc"]:
+                    WATCH.mark_down()   # PC went away mid-reply: the NUC answers instead
+                    continue
+                self.send_error(502, "Athena's brain (Ollama) isn't answering")
+                return
+            message = {"role": "assistant", "content": "".join(content)}
+            if thinking:
+                message["thinking"] = "".join(thinking)
+            if calls:
+                message["tool_calls"] = calls
+            last["message"] = message
+            raw = json.dumps(last).encode()
+            self._send_whole(200, raw)
+            where = "PC" if base == CFG["pc"] else "NUC"
+            _record_reply(raw, where)
+            if where == "PC":
+                PC_PRIMER.after(data)
+            return
+        self.send_error(502, "Athena's brain (Ollama) isn't running on this machine")
+
+    def _send_whole(self, status: int, raw: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+        self.wfile.flush()
+        self.close_connection = True
+
     def _relay(self, resp: http.client.HTTPResponse, first: bytes = b"") -> bytes:
         """Stream the response through (starting with `first`, already read); return its
         last bytes (the final JSON object)."""
@@ -792,7 +921,50 @@ class StatusOnlyHandler(Handler):
     def do_GET(self):
         if self.path == "/athena/brain":
             return self._brain()
+        if self.path.startswith("/athena/live"):
+            return self._live_feed()
         self.send_error(404, "status only")
+
+    def _live_feed(self) -> None:
+        """GET /athena/live?seq=N&len=L with her server key: waits (up to 15 s) for more of the
+        reply being written, then {"seq", "text", "done"}. seq=-1: answer at once (to note seq)."""
+        try:
+            key = SERVER_KEY.read_text(encoding="utf-8").strip()
+        except OSError:
+            key = ""
+        given = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+        if not key or not hmac.compare_digest(given.encode(), key.encode()):
+            self.send_response(401)
+            self.send_header("Access-Control-Allow-Origin", "http://127.0.0.1:5174")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        q = parse_qs(urlparse(self.path).query)
+        try:
+            seq, length = int(q.get("seq", ["-1"])[0]), int(q.get("len", ["0"])[0])
+        except ValueError:
+            seq, length = -1, 0
+        out = LIVE.wait(seq, length, timeout=0 if seq < 0 else 15)
+        raw = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "http://127.0.0.1:5174")   # the PC's HUD
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self):
+        """The HUD's browser asks before sending the key header (CORS preflight)."""
+        if not self.path.startswith("/athena/live"):
+            self.send_error(404, "status only")
+            return
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "http://127.0.0.1:5174")
+        self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Access-Control-Allow-Headers", "Authorization")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
 
     def do_POST(self):
         self.send_error(404, "status only")

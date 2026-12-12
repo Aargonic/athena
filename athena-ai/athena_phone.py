@@ -9,7 +9,8 @@ gateway then:
   - serves the interface (~/.openjarvis/hud) with ?via=phone;
   - passes on only the four calls the interface makes (info, chat, speak, listen) to her server
     on 127.0.0.1:8000, adding the server key itself, so the phone never holds the key;
-  - passes /brain/athena/brain to the router's status-only port (the Brain chip);
+  - passes /brain/athena/brain to the router's status-only port (the Brain chip), and
+    GET /v1/live (her reply as it's being written) to the same port with the server key;
   - keeps each chat reply in memory for 30 minutes under the id the app sends
     (X-Athena-Reply-Id), so a reply still reaches you if you left the app and Android dropped
     the connection: the app asks GET /v1/reply/<id> when you come back (202 = still thinking);
@@ -187,6 +188,16 @@ class Gateway(BaseHTTPRequestHandler):
                 status = self._saves()
             elif method == "GET" and path == "/brain/athena/brain":
                 status = self._forward(ROUTER_STATUS, "GET", "/athena/brain", None, {}, timeout=5)
+            elif method == "GET" and path == "/v1/live":
+                # Her reply as it's being written (the router's live feed), so the app can show it
+                # word by word. Only two numbers are passed on; the key is added here.
+                q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+                try:
+                    seq, ln = int(q.get("seq", ["-1"])[0]), int(q.get("len", ["0"])[0])
+                except ValueError:
+                    seq, ln = -1, 0
+                status = self._forward(ROUTER_STATUS, "GET", f"/athena/live?seq={seq}&len={max(0, ln)}", None,
+                                       {"Authorization": "Bearer " + server_key()}, timeout=25)
             elif (method, path) in CALLS:
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > MAX_BODY:
@@ -220,6 +231,8 @@ class Gateway(BaseHTTPRequestHandler):
                 except OSError:
                     pass
         finally:
+            if path == "/v1/live" and status == 200:
+                return   # several a second while she writes; not worth a log line each
             log(json.dumps({"at": round(t0, 3), "who": who.split("@")[0], "via": "app" if (self.headers.get("User-Agent") or "").startswith("Dalvik/") else "web", "method": method, "path": path,
                             "status": status, "seconds": round(time.time() - t0, 3)}))
 

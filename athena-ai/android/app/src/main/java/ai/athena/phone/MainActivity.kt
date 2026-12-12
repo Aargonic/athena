@@ -551,6 +551,8 @@ class MainActivity : Activity() {
 
         val rid = java.util.UUID.randomUUID().toString().replace("-", "")
         setPending(rid)
+        val liveStop = java.util.concurrent.atomic.AtomicBoolean(false)
+        watchLive(waiting, liveStop)
 
         io.execute {
             var reply: String
@@ -581,8 +583,47 @@ class MainActivity : Activity() {
                 reply = "Something went wrong on my side: ${e.message}"
                 dropUnanswered(); setPending(null)
             }
+            liveStop.set(true)
             ui.post { show(waiting, reply, meta) }
         }
+    }
+
+    /** Her reply as she writes it: the gateway's GET /v1/live (the brain router's live feed),
+     *  shown in the "Thinking…" bubble until the finished reply replaces it. Each brain call is a
+     *  numbered generation; only ones started after this message are shown. */
+    private fun watchLive(waiting: TextView, stop: java.util.concurrent.atomic.AtomicBoolean) {
+        Thread {
+            try {
+                val (c0, b0) = http("GET", "/v1/live?seq=-1", null, null, 5_000)
+                if (c0 != 200) return@Thread
+                val s0 = JSONObject(String(b0)).getInt("seq")
+                var seq = s0
+                var len = 0
+                var shown = ""
+                while (!stop.get()) {
+                    val (c, b) = try {
+                        http("GET", "/v1/live?seq=$seq&len=$len", null, null, 25_000)
+                    } catch (e: IOException) {
+                        Thread.sleep(1000); continue
+                    }
+                    if (stop.get()) break
+                    if (c != 200) { Thread.sleep(1000); continue }
+                    val st = JSONObject(String(b))
+                    val s = st.getInt("seq")
+                    val text = st.optString("text", "")
+                    if (s > s0 && text.isNotBlank() && text != shown) {
+                        shown = text
+                        ui.post {
+                            if (!stop.get()) { waiting.text = plain(text); waiting.setTextColor(ink); scrollDown() }
+                        }
+                    }
+                    seq = s
+                    len = if (s > s0) text.length else 0
+                }
+            } catch (e: Exception) {
+                // No live words then; the finished reply still arrives as before.
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun show(waiting: TextView, reply: String, meta: String) {

@@ -448,7 +448,42 @@ function addMsg(who, text, meta, tag) {
   c.append(m);
   while (c.children.length > 60) c.firstElementChild.remove();
   c.scrollTop = c.scrollHeight;
+  return m;
 }
+
+/* ---------------- her reply as she writes it (the router's live feed) ---------------- */
+// Her server only answers once the reply is finished, so while waiting we read the brain
+// router's live feed (GET /athena/live, server key; on the phone via the gateway's /v1/live)
+// and show the words as they come. The finished reply replaces them.
+const liveUrl = () => PHONE ? API + "/v1/live" : (BRAIN && KEY ? BRAIN + "/athena/live" : "");
+async function liveGet(seq, len, ms) {
+  const r = await fetch(`${liveUrl()}?seq=${seq}&len=${len}`, { headers: PHONE ? {} : authed(), signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function liveWatch() {
+  const w = { stop: false, el: null, shown: "" };
+  if (!liveUrl()) return w;
+  (async () => {
+    let s0, seq, len = 0;
+    try { s0 = seq = (await liveGet(-1, 0, 3000)).seq; } catch (e) { return; }
+    while (!w.stop) {
+      let st;
+      try { st = await liveGet(seq, len, 20000); } catch (e) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+      if (w.stop) break;
+      if (st.seq > s0 && st.text.trim() && st.text !== w.shown) {
+        w.shown = st.text;
+        if (GODDESS) {
+          if (!w.el) w.el = addMsg("her", st.text, "writing…");
+          else { w.el.innerHTML = md(st.text) + `<div class="meta">writing…</div>`; $("convo").scrollTop = $("convo").scrollHeight; }
+        } else caption(st.text.split(/\n/).pop().slice(-160));
+      }
+      seq = st.seq; len = st.seq > s0 ? st.text.length : 0;
+    }
+  })();
+  return w;
+}
+function liveEnd(w) { w.stop = true; if (w.el) w.el.remove(); }
 
 /* ---------------- "hide chat" / "show chat": typed, said into the mic, or said in the room ---------------- */
 // Handled on screen at once and never sent to her brain. Only whole short commands count, so
@@ -489,6 +524,8 @@ async function ask(text) {
   // Say why it may take a while, instead of a silent wait (step E: the NUC alone took 2-4 min).
   caption((GODDESS ? "" : "“" + text + "”") + (powerMode === false ? "  ·  on the NUC's slower brain (the PC's is off); this can take a minute or two" : ""));
   let reply = "", meta = "";
+  const live = liveWatch();
+  try {
   // If the server can't be reached, the app's link repairs itself (athena_link.py): say so,
   // wait for it (up to 30 s) and send the message again once, instead of giving up.
   for (let attempt = 0; ; attempt++) {
@@ -535,6 +572,7 @@ async function ask(text) {
       caption("Reconnected. Sending that again…");
     }
   }
+  } finally { liveEnd(live); }
   history.push({ role: "assistant", content: reply });
   checkServer();   // refresh the Brain chip from the reply that just came back
   const long = reply.length > 280 || reply.includes("```") || reply.split("\n").length > 4;

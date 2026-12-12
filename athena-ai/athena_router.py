@@ -259,6 +259,10 @@ def cache_friendly(data: dict) -> bool:
     if not isinstance(msgs, list) or not msgs or msgs[0].get("role") != "system":
         return False
     system, ctx = split_context(msgs[0].get("content") or "")
+    if ctx and is_action_request(msgs):
+        # "open Notepad" needs no library passages, and her library holds old chats that say
+        # things like "Notepad is open" (12 Dec: she then skipped the tool call).
+        ctx = ""
     m = CLOCK_SENTENCE.search(system)
     clock = bool(m and "## Current Time" in system[:m.start()])
     if not clock and not ctx:
@@ -380,6 +384,8 @@ CLAIM_RES = [re.compile(x, re.IGNORECASE) for x in (
     r"created|saved|locked|muted|unmuted|paused)\b",
     r"^\s*[A-Z][\w'\u2019 .-]{0,30}?\s(?:is\s)?(?:ready|up|open|running|launched|closed|muted|locked)\s*[.!\u2014]",
     r"\b(?:up and running|opened it|it's open|it\u2019s open)\b",
+    r"(?:\s(?:is|are)|'s|\u2019s|'re|\bI'm|\bI am)\s+(?:now\s+)?(?:opening|launching|starting|closing|installing|"
+    r"muting|locking)(?:\s+(?:it|up))?(?:\s+(?:now|for you|right now))?\s*[.!\u2014]",
     r"\b(?:got|have|has)\s+(?!no\b|not\b|never\b)(?:(?!\bto\b)[\w.'\u2019 -]){1,40}?\s"
     r"(?:installed|open|opened|running|closed|muted|paused)\b",
     r"\b(?:installed|uninstalled|opened|launched|updated|closed)\s+successfully\b",
@@ -417,6 +423,8 @@ def retry_messages(messages: list) -> list:
     msgs = [m for m in messages if isinstance(m, dict)]
     system = [m for m in msgs if m.get("role") == "system"]
     users = [dict(m) for m in msgs if m.get("role") == "user"][-1:]
+    for m in users:   # the request alone, without any library lookups
+        m["content"] = str(m.get("content", "")).split(CTX_NOTE)[0]
     if users:
         users[-1]["content"] = str(users[-1].get("content", "")) + "\n\n" + GUARD_NUDGE
     return system + users

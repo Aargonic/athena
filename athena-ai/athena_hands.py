@@ -699,8 +699,8 @@ def open_app(p: dict) -> str:
     label = lnk.stem if lnk else store[0]
     before = _windows()
     os.startfile(str(lnk) if lnk else "shell:AppsFolder\\" + store[1])
-    for _ in range(16):  # up to ~8 s for a new window to appear
-        time.sleep(0.5)
+    for _ in range(40):  # up to ~8 s for a new window to appear
+        time.sleep(0.2)
         if _windows() - before:
             _note(f"a new window opened for {label}", True)
             break
@@ -718,9 +718,19 @@ def close_app(p: dict) -> str:
     name = _process_name(p.get("name", ""))
     if not re.fullmatch(r"[\w .\-]+", name):
         return "That isn't a valid program name."
-    return ps("$p = Get-Process -Name $env:ATHENA_NAME -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0; "
-              "if (-not $p) { \"No open window for $env:ATHENA_NAME.\" } else { $p | ForEach-Object { [void]$_.CloseMainWindow() }; "
-              "\"Asked $env:ATHENA_NAME to close (it may ask the user to save first).\" }", env={"ATHENA_NAME": name})
+    out = ps("$p = Get-Process -Name $env:ATHENA_NAME -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0; "
+             "if (-not $p) { \"No open window for $env:ATHENA_NAME.\" } else { $p | ForEach-Object { [void]$_.CloseMainWindow() }; "
+             "\"Asked $env:ATHENA_NAME to close (it may ask the user to save first).\" }", env={"ATHENA_NAME": name})
+    if out.startswith("No open window"):
+        # Store apps run under another process name (Calculator is CalculatorApp), so look for
+        # a window titled with the name instead ("Calculator", "Untitled - Notepad") and ask it
+        # to close, the same way the X button does.
+        wins = [h for h, t in _top_windows().items() if _title_matches(t, name)]
+        for h in wins:
+            ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0)   # WM_CLOSE
+        if wins:
+            return f"Asked {name} to close (it may ask the user to save first)."
+    return out
 
 
 MEDIA_KEYS = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2,
@@ -729,6 +739,8 @@ MEDIA_KEYS = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2,
 
 def media(p: dict) -> str:
     key = str(p.get("key", ""))
+    if key == "unmute":   # Windows has one mute key, and it toggles
+        key = "mute"
     if key not in MEDIA_KEYS:
         return "key must be one of: " + ", ".join(MEDIA_KEYS)
     times = max(1, min(int(p.get("times", 1) or 1), 25))
@@ -983,9 +995,36 @@ def _verify_paths(expected: list[tuple[str, str, bool]]) -> None:
         _note(what, exists == should, "exists" if exists else "not found")
 
 
+def _top_windows() -> dict[int, str]:
+    """Visible top-level windows with a title: handle -> title. Straight from Windows (a few ms),
+    not a new PowerShell per look (open_app used to start up to 16 of them, ~0.5 s each)."""
+    import ctypes.wintypes as wt
+    user32 = ctypes.windll.user32
+    found: dict[int, str] = {}
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                user32.GetWindowTextW(hwnd, buf, n + 1)
+                found[int(hwnd)] = buf.value
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found
+
+
 def _windows() -> set[int]:
-    out = ps("Get-Process | Where-Object MainWindowHandle -ne 0 | ForEach-Object Id", timeout=30)
-    return {int(x) for x in out.split() if x.strip().isdigit()}
+    """Window handles, not process ids: Store apps (Calculator) draw their window through a
+    shared host process that's already running, so a new process id never showed up."""
+    return set(_top_windows())
+
+
+def _title_matches(title: str, name: str) -> bool:
+    t, n = title.strip().lower(), name.strip().lower()
+    return bool(n) and (t == n or t.endswith(" - " + n) or t.startswith(n + " - "))
 
 
 def _winget_has(pkg: str) -> bool:

@@ -464,7 +464,7 @@ def build_server():
           list_apps (what open_app can open) | list_folder {"path": "$Downloads"}
         Everyday (no approval):
           open_app {"name": "Spotify"} | close_app {"name": "chrome"} (polite close)
-          media {"key": "play_pause|next|previous|stop|volume_up|volume_down|mute", "times": 5}
+          media {"key": "play_pause|next|previous|stop|volume_up|volume_down|mute", "times": 5}  (mute toggles: use it to unmute too)
           lock | open_folder {"path": ...}
         Changes (the user approves each one in a pop-up on the PC; they may say no):
           open_url {"url": "https://..."} | kill_app {"name": ...} | sleep | restart | shutdown

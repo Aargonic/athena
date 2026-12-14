@@ -21,3 +21,6 @@ athena-ai/brand/reels/
 # 3D statue scan for the hologram design (CC BY-NC-SA, downloaded by hand)
 athena-ai/design/hologram/scan/
 athena-ai/hud/hologram/scan/
+
+# Hands test reports (list local files; kept off git)
+athena-ai/tests/hands/reports/*.md
